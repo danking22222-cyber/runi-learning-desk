@@ -78,7 +78,7 @@
 4. גרסאות של מסמכי library2 קיימים: הרץ db_list על האוסף library2 (השורות קטנות) עם limit 20, ועבור בין העמודים עם nextCursor עד הסוף. מכל מסמך שמור רק id, version ואת ה-assetId הישן (אם יש); לעולם אל תשמור או תעתיק את data.
 5. כתיבה: db_write עם op set על library2/<מזהה> ו-data: ה-meta של המזהה (courseId, set, part, parts) ועוד assetId (ה-opaque_id) ו-assetUrl (ה-url שהוחזר). אל תכתוב שדה data של טקסט. למסמך שכבר קיים הוסף ifVersion. עד 20 פעולות בכל db_write, קריאה אחת בכל פעם, ו-2 שניות המתנה אחרי קריאה עם הרבה פעולות.
 6. לכל מזהה ב-removed:
-   - מזהה שהחלק שלו הוא 0 (הצורה m<courseId>-<set>-0) פירושו שכל הסט נעלם: כתוב db_write עם op set על library2/<courseId>-<set>-0 עם data {courseId, set, part:0, parts:0} (מצבת קבר, tombstone), ועם ifVersion אם המסמך כבר קיים. האתר מתייחס אליה כסט שנמחק ולא חוזר לשורות הישנות.
+   - מזהה שהחלק שלו הוא 0 (הצורה m<courseId>-<set>-0) פירושו שכל הסט נעלם: כתוב db_write עם op set על library2/<אותו מזהה כמו ב-removed>, עם data {courseId: החלק של המזהה לפני ה-'-' הראשון (למשל m2701532), set: החלק האמצעי, part: 0, parts: 0} (מצבת קבר, tombstone), ועם ifVersion אם המסמך כבר קיים. האתר מתייחס אליה כסט שנמחק ולא חוזר לשורות הישנות.
    - מזהה אחר ב-removed (חלק גדול מ-0): db_write עם op delete על library2/<מזהה> רק אם המזהה הופיע ב-db_list של שלב 4 (עם ifVersion שלו); אחרת דלג עליו.
    אחרי set או delete שהצליחו, קרא ל-delete_asset על ה-assetId הישן של אותו מסמך (אם היה), ורק אם הוא שונה מה-assetId החדש. כשל במחיקת asset הוא אזהרה בלבד.
 7. רק אחרי שכל ההעלאות והכתיבות הצליחו, הרץ {{PY}} -I ~/.runi-desk/moodle-sync.py --done . אם משהו נכשל, הוסף אזהרה ואל תריץ --done; הריצה הבאה תשלים.

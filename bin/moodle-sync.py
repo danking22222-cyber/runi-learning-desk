@@ -455,8 +455,9 @@ for sid, doc in shards.items():
     h = hashlib.sha1(raw.encode()).hexdigest()
     if bad and "-mat-" in sid and sid.rsplit("-", 1)[0] + "-0" in man["shards"]:
         continue
-    if man["shards"].get(sid) != h:
-        open(os.path.join(SHARDS, sid + ".json"), "w", encoding="utf-8").write(raw)
+    path = os.path.join(SHARDS, sid + ".json")
+    if man["shards"].get(sid) != h or not os.path.exists(path):
+        open(path, "w", encoding="utf-8").write(raw)
         man["shards"][sid] = h
         if sid not in man["pending"]:
             man["pending"].append(sid)
@@ -474,6 +475,8 @@ man["l2"] = [s for s in man["l2"] if s in man["shards"]]
 for sid in sorted(man["shards"]):
     if sid not in man["l2"] and sid not in man["pending"]:
         man["pending"].append(sid)
+save()
+man["pending"] = [s for s in man["pending"] if os.path.exists(os.path.join(SHARDS, s + ".json"))]
 save()
 meta = {}
 for sid in sorted(man["pending"]):
