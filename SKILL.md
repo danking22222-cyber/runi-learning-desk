@@ -13,7 +13,7 @@ This skill builds a personal study site for one Reichman student, plus one sched
 
 - **The site**: a published artifact with a database (courses, tasks, deadlines, announcements, summaries, flashcards, grades). Its files are in `site/` next to this SKILL.md: a Tel Aviv minimalist design with a full-width beach banner, illustrated summary tiles, painted course covers, a day timeline and a Google Calendar week.
 - **The bot**: one scheduled task, twice a day (07:42, 19:42), running on the student's own computer. It reads Moodle through the Moodle app key (no browser, no sign-in), lists recent Panopto recordings and summarizes only the ones the student asked for on the site, and uploads the course files (as PDF) so they open from the site. Prompt template: `prompts/bot.md`.
-- **Helpers** in `bin/`, installed to `~/.runi-desk/`: `moodle.sh` (read-only Moodle API), `moodle-file.sh` (file downloads), `panopto.py` (read-only Panopto: recordings and transcripts), `moodle-sync.py` and `pdftext.py` (the "Ask Moodle" library), `moodle-files.py` and `to-pdf.ps1` (course files and presentations), `desk-update.sh` (updates).
+- **Helpers** in `bin/`, installed to `~/.runi-desk/`: `moodle.sh` (read-only Moodle API), `moodle-file.sh` (file downloads), `panopto.py` (read-only Panopto: recordings and transcripts), `moodle-sync.py` and `pdftext.py` (the "Ask Moodle" library), `moodle-files.py` and `to-pdf.ps1` (course files and presentations), `moodle-grades.py` (the grade of every item), `desk-update.sh` (updates).
 
 Every student gets their own site, their own key and their own data. Nothing is shared between students.
 
@@ -40,7 +40,7 @@ Tell the student in 3-4 lines what they are getting. Then check:
 
 ## Step 2 - Install the helpers and the Moodle key
 
-1. Copy everything in `bin/` (`moodle.sh`, `moodle-file.sh`, `panopto.py`, `moodle-sync.py`, `moodle-files.py`, `to-pdf.ps1`, `pdftext.py`, `desk-update.sh`) to `~/.runi-desk/` (create it with mode 700; scripts mode 700). Copy this skill's `REPO` file to `~/.runi-desk/repo` and its `VERSION` file to `~/.runi-desk/version`. On Windows, also **W2**.
+1. Copy everything in `bin/` (`moodle.sh`, `moodle-file.sh`, `panopto.py`, `moodle-sync.py`, `moodle-files.py`, `moodle-grades.py`, `to-pdf.ps1`, `pdftext.py`, `desk-update.sh`) to `~/.runi-desk/` (create it with mode 700; scripts mode 700). Copy this skill's `REPO` file to `~/.runi-desk/repo` and its `VERSION` file to `~/.runi-desk/version`. On Windows, also **W2**.
 2. Write the current Moodle address to `~/.runi-desk/moodle-base`, without a trailing slash: `https://moodle.runi.ac.il/<year>` (the academic year in Moodle's path, e.g. `2027`). If unsure, ask the student which year their Moodle shows in the address bar.
 3. The Moodle app key. The student does this themselves; you never see the key. Tell them, in Hebrew:
    1. Open in Chrome or Edge (sign in to Moodle if asked; if Chrome asks to open an app, cancel):
