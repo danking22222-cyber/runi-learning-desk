@@ -399,9 +399,9 @@ window.SH = { ui: {}, pages: {}, actions: {}, forms: {}, view: {} };
     },
 
     // packed Moodle texts, read when a question is asked
-    async library(where) {
+    async library(where, coll = "library") {
       if (!db) return [];
-      let q = db.collection("library");
+      let q = db.collection(coll);
       Object.entries(where).forEach(([k, val]) => (q = q.where(k, "==", val)));
       const snap = await q.limit(200).get();
       return snap.docs.map((d) => d.data());
@@ -2603,11 +2603,18 @@ ${hist ? "\n--- השיחה עד עכשיו ---\n" + hist + "\n--- סוף השי�
     }
   }
 
+  // rows of the asset-based collection "library2" win over the old inline rows of "library", per course and set
+  async function libRows(where) {
+    const [fresh, old] = await Promise.all([st.library(where, "library2").catch(() => []), st.library(where)]);
+    const has = new Set(fresh.map((r) => r.courseId + "|" + r.set));
+    return fresh.concat(old.filter((r) => !has.has(r.courseId + "|" + r.set)));
+  }
+
   let coreLoad = null;
   function loadCore() {
     coreLoad =
       coreLoad ||
-      st.library({ set: CORE }).then(async (rows) => {
+      libRows({ set: CORE }).then(async (rows) => {
         const by = {};
         rows.forEach((r) => (by[r.courseId] = by[r.courseId] || []).push(r));
         const out = await Promise.all(Object.entries(by).map(([c, p]) => unpack(c, CORE, p)));
@@ -2619,7 +2626,7 @@ ${hist ? "\n--- השיחה עד עכשיו ---\n" + hist + "\n--- סוף השי�
 
   function loadMat(courseId) {
     if (!sets[courseId]) {
-      sets[courseId] = st.library({ courseId, set: "mat" }).then((p) => unpack(courseId, "mat", p));
+      sets[courseId] = libRows({ courseId, set: "mat" }).then((p) => unpack(courseId, "mat", p));
       sets[courseId].then((d) => d.length || delete sets[courseId]).catch(() => delete sets[courseId]);
     }
     return sets[courseId];
