@@ -6,6 +6,7 @@
   const svc = (SH.services = {
     mcp: null,
     sample: null,
+    downloads: null,
     gcal: { state: "loading", events: [], storedAt: null, error: "" },
   });
 
@@ -16,6 +17,13 @@
       onChange();
       return;
     }
+    // asked apart: a slow answer here must not hold back the calendar
+    use("downloads")
+      .then((d) => {
+        svc.downloads = d;
+        onChange();
+      })
+      .catch(() => {});
     const [mcp, sample] = await Promise.all([
       use("mcp").catch(() => null),
       use("sample").catch(() => null),

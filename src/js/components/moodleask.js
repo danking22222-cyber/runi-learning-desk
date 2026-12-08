@@ -18,7 +18,7 @@
   }
   function save() {
     try {
-      localStorage.setItem(KEY, JSON.stringify(v.turns.filter((t) => t.a && !t.busy).slice(-20).map(({ q, a, srcs, ids, note }) => ({ q, a, srcs, ids, note }))));
+      localStorage.setItem(KEY, JSON.stringify(v.turns.filter((t) => t.a && !t.busy).slice(-20).map(({ q, a, srcs, ids, note, files, mats }) => ({ q, a, srcs, ids, note, files, mats }))));
     } catch {}
   }
   const CORE = "core";
@@ -224,6 +224,77 @@
     return top < 0.6 ? [] : scored.filter((x) => x.s >= Math.max(0.6, top * 0.75)).map((x) => x.id);
   }
 
+  // ---------- "give me the presentation": answered here, from the file list ----------
+  // Only a bare request counts. Every word must be a request word, a time word, a lesson type
+  // or part of a course name; anything else ("מה כתוב במצגת על…") is a content question.
+  const words = (s) => new Set(s.split(" ").map(norm));
+  const FILE_WORD = /^[והלש]{0,2}(מצגת|מצגות|קובצ|קבצימ|שקפימ|שקופיות|slides)$/;
+  const ASKING = words("מה מהי איזה איזו אילו איפה היכן תן תני תנו תביא תביאי תשלח תשלחי שלח פתח תפתח תפתחי לפתוח תראה תראי הראה תציג תציגי לראות להוריד אפשר תוכל לי לנו את של עם אני רוצה צריך צריכה יש בבקשה נא זאת זו זה הזאת הזו הזה קורס שיעור שבוע שלי");
+  const WHEN = words("עכשיו כרגע היום קרוב קרובה הקרוב הקרובה הבא הבאה אחרון אחרונה האחרון האחרונה אחרונות האחרונות אחרונים האחרונים עדכנית העדכנית עדכני חדש חדשה החדש החדשה חדשות החדשות");
+  const TUT = words("תרגול תרגולים");
+  const LEC = words("הרצאה הרצאות");
+  function fileIntent(q) {
+    const list = raw(q).map((w) => w.replace(/^["'׳״]+|["'׳״]+$/g, "")).filter(Boolean);
+    if (!list.length || list.length > 12 || !list.some((w) => FILE_WORD.test(norm(w)))) return null;
+    const courses = coursesIn(q);
+    const names = new Set(
+      courses.flatMap((id) => {
+        const c = st.course(id) || {};
+        return raw(`${c.short || ""} ${c.name || ""} ${c.code || ""}`).flatMap(forms);
+      })
+    );
+    let type = "";
+    for (const w of list) {
+      if (FILE_WORD.test(norm(w))) continue;
+      const fs = forms(w);
+      if (fs.some((f) => TUT.has(f))) type = "tutorial";
+      else if (fs.some((f) => LEC.has(f))) type = "lecture";
+      else if (!fs.some((f) => ASKING.has(f) || WHEN.has(f) || names.has(f))) return null;
+    }
+    return {
+      courses,
+      type,
+      many: list.some((w) => /(מצגות|קבצימ)$/.test(norm(w))),
+      slides: list.some((w) => /(מצגת|מצגות|שקפימ|שקופיות|slides)$/.test(norm(w))),
+    };
+  }
+
+  function fileAnswer(want) {
+    let ids = want.courses;
+    let type = want.type;
+    const intro = [];
+    if (!ids.length) {
+      const l = SH.currentLesson();
+      if (l) {
+        ids = [l.course.id];
+        type = type || (l.tutorial ? "tutorial" : "lecture");
+        const day = l.date === U.today() ? "היום" : U.long(l.date);
+        intro.push(`${l.live ? "עכשיו" : "השיעור הבא"}: **${l.course.name}**${l.live ? ` (עד ${l.end})` : `, ${day} ב-${l.start}`}.`);
+      }
+    }
+    const all = SH.files.list;
+    const pool = ids.length ? all.filter((f) => ids.includes(f.courseId)) : all;
+    const prefer = (list) => {
+      const s = want.slides ? list.filter((f) => f.kind === "slides") : [];
+      return s.length ? s : list;
+    };
+    const of = (t) => prefer(pool.filter((f) => f.lessonType === t));
+    let found;
+    if (type) {
+      found = of(type).slice(0, want.many ? 6 : 1);
+      if (!found.length && type === "tutorial") {
+        found = of("lecture").slice(0, 1);
+        if (found.length) intro.push("לא מצאתי קובץ תרגול, אז זו ההרצאה האחרונה.");
+      }
+    } else {
+      found = want.many ? prefer(pool).slice(0, 6) : [of("lecture")[0], of("tutorial")[0]].filter(Boolean);
+      if (!found.length) found = prefer(pool).slice(0, 1);
+    }
+    const names = ids.map((id) => (st.course(id) || {}).name).filter(Boolean).join(", ");
+    intro.push(found.length ? (found.length > 1 ? "אלה הקבצים האחרונים:" : "זה הקובץ האחרון:") : `לא מצאתי באתר קובץ מתאים${names ? ` של ${names}` : ""}.`);
+    return { a: intro.join(" "), files: found.map((f) => f.id), ids };
+  }
+
   // ---------- what the site itself knows ----------
   function facts(courseIds) {
     const S = SH.state;
@@ -335,23 +406,31 @@ ${body || "(אין מקורות)"}
     ctl = new AbortController();
     const mine = ctl;
     try {
-      const g = await gather(q, prev && prev.ids);
-      if (mine.signal.aborted) throw { code: "cancelled" };
-      t.ids = g.ids;
-      t.srcs = g.sources.map((s) => ({ kind: s.doc.kind, title: s.doc.title, url: s.doc.url, courseId: s.doc.courseId }));
-      if (!g.docs) t.note = "ספריית המודל עוד לא נטענה, אז התשובה מבוססת רק על המועדים והסיכומים שבאתר.";
-      v.stage = "כותב תשובה…";
-      SH.render();
-      const r = await SH.services.ask(
-        promptFor(q, g),
-        ({ text }) => {
-          t.a = text;
-          const out = document.getElementById("mask-live");
-          if (out) out.innerHTML = answerHtml(t);
-        },
-        mine.signal
-      );
-      t.a = r.text || t.a;
+      const want = fileIntent(q);
+      // with no file list at all, the question goes to the model like any other
+      if (want && (await SH.files.load()).length) {
+        if (mine.signal.aborted) throw { code: "cancelled" };
+        const r = fileAnswer(want);
+        Object.assign(t, { a: r.a, files: r.files, ids: r.ids, mats: r.ids[0] || "" });
+      } else {
+        const g = await gather(q, prev && prev.ids);
+        if (mine.signal.aborted) throw { code: "cancelled" };
+        t.ids = g.ids;
+        t.srcs = g.sources.map((s) => ({ kind: s.doc.kind, title: s.doc.title, url: s.doc.url, courseId: s.doc.courseId }));
+        if (!g.docs) t.note = "ספריית המודל עוד לא נטענה, אז התשובה מבוססת רק על המועדים והסיכומים שבאתר.";
+        v.stage = "כותב תשובה…";
+        SH.render();
+        const r = await SH.services.ask(
+          promptFor(q, g),
+          ({ text }) => {
+            t.a = text;
+            const out = document.getElementById("mask-live");
+            if (out) out.innerHTML = answerHtml(t);
+          },
+          mine.signal
+        );
+        t.a = r.text || t.a;
+      }
     } catch (e) {
       t.a = e?.text || t.a;
       if (e?.code !== "cancelled") v.err = ERR[e?.code] || "התשובה לא הושלמה. נסה שוב.";
@@ -385,7 +464,25 @@ ${body || "(אין מקורות)"}
     });
   }
 
+  // a source that is also a file on the site gets a button that opens it
   function sourceRow(t, n, i) {
+    const f = SH.files.match(t.srcs[n - 1]);
+    const row = sourceLink(t, n, i);
+    return f && SH.files.has(f)
+      ? `<div class="mk-srcrow">${row}<button class="btn sm" data-act="openFile" data-id="${U.esc(f.id)}">${SH.files.label(f)}</button></div>`
+      : row;
+  }
+
+  // the files of an answer that was found here, without the model
+  function filesHtml(t) {
+    if (!t.files) return "";
+    const found = t.files.map((id) => SH.files.byId(id)).filter(Boolean);
+    const c = st.course(t.mats);
+    return `${found.length ? `<ul class="fl">${found.map((f) => SH.files.row(f, true)).join("")}</ul>` : ""}
+      ${c ? `<div class="mk-act"><button class="btn sm" data-act="go" data-page="course" data-id="${U.esc(c.id)}" data-tab="files">כל החומרים של ${U.esc(c.short || c.name)}</button></div>` : ""}`;
+  }
+
+  function sourceLink(t, n, i) {
     const s = t.srcs[n - 1];
     const c = st.course(s.courseId);
     const label = `<b>${i + 1}</b><span class="mk-src-t">${U.esc(s.title)}</span><span class="muted small">${U.esc(KIND[s.kind] || "חומר")}${c ? " · " + U.esc(c.short || c.name) : ""}</span>`;
@@ -398,15 +495,17 @@ ${body || "(אין מקורות)"}
 
   function turnHtml(t) {
     const order = t.busy ? [] : cited(t);
+    if (order.length || t.files) SH.files.load();
     const live = t.busy ? ' id="mask-live" aria-live="polite"' : "";
     return `<article class="mk-turn">
       <div class="chat-who">אתה</div>
       <p class="mk-q">${U.esc(t.q)}</p>
       <div class="chat-who a">המודל</div>
       <div class="mk-a"><div class="md"${live}>${t.a ? answerHtml(t) : `<span class="muted">${U.esc(v.stage || "חושב…")}</span>`}</div>
+      ${filesHtml(t)}
       ${t.note ? `<p class="muted small">${U.esc(t.note)}</p>` : ""}
       ${order.length ? `<div class="mk-srcs"><span class="muted small">מקורות</span>${order.map((n, i) => sourceRow(t, n, i)).join("")}</div>` : ""}
-      ${!t.busy && t.a ? `<div class="mk-act"><button class="btn sm" data-act="maskCopy" data-i="${v.turns.indexOf(t)}">העתק תשובה</button></div>` : ""}</div>
+      ${!t.busy && t.a && !t.files ? `<div class="mk-act"><button class="btn sm" data-act="maskCopy" data-i="${v.turns.indexOf(t)}">העתק תשובה</button></div>` : ""}</div>
     </article>`;
   }
 
@@ -469,5 +568,5 @@ ${body || "(אין מקורות)"}
   };
 
   // for checks
-  SH.maskDebug = { gather, coursesIn, promptFor };
+  SH.maskDebug = { gather, coursesIn, promptFor, fileIntent };
 })();

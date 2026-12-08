@@ -17,6 +17,52 @@
     </article></div>`;
   }
 
+  const length = (sec) => {
+    const m = Math.round((+sec || 0) / 60);
+    return m ? `${m} דק׳` : "";
+  };
+
+  // recordings the bot found that have no summary yet; a click leaves a request for its next run
+  function waiting(courseId) {
+    SH.store.watch("recordings");
+    SH.store.watch("requests");
+    const done = new Set(SH.state.summaries.map((s) => s.panoptoId).filter(Boolean));
+    const recs = (SH.state.recordings || [])
+      .filter((r) => r.courseId === courseId && !done.has(r.id))
+      .sort((a, b) => U.byDate(b, a));
+    const reqs = new Map((SH.state.requests || []).map((r) => [r.id, r]));
+    const ask = (r, label) =>
+      SH.store.canWrite() ? `<button class="btn sm" data-act="sumRequest" data-id="${U.esc(r.id)}" aria-label="${label}: ${U.esc(r.name)}">${label}</button>` : "";
+    const state = (r, q) => {
+      if (!q) return ask(r, "סכם");
+      if (q.status === "failed") return `<span class="pill red">נכשל</span>${ask(r, "נסה שוב")}`;
+      if (q.status === "done") return '<span class="pill green">סוכם</span>';
+      return '<span class="pill amber">ממתין לריצה הבאה (07:42 / 19:42)</span>';
+    };
+    const rows = recs
+      .map((r) => {
+        const q = reqs.get(r.id);
+        return `<li class="fl-row">
+          <span class="fl-main"><b>${U.esc(r.name)}</b><span class="muted small">${[U.long(r.date), length(r.dur)].filter(Boolean).map(U.esc).join(" · ")}</span>${q && q.status === "failed" && q.note ? `<span class="small fl-note">${U.esc(q.note)}</span>` : ""}</span>
+          <span class="fl-act">${state(r, q)}</span>
+        </li>`;
+      })
+      .join("");
+    return `<section class="card">
+      <div class="card-h"><h2>הקלטות שלא סוכמו</h2>${recs.length ? `<span class="muted small">${recs.length}</span>` : ""}</div>
+      <div class="card-b">
+        <p class="muted small fl-explain">סיכום נעשה לפי בקשה: לוחצים "סכם" ליד הקלטה, והבוט מסכם אותה בריצה הבאה (07:42 / 19:42).</p>
+        ${rows ? `<ul class="fl">${rows}</ul>` : '<p class="muted">אין כרגע הקלטות שמחכות לסיכום.</p>'}
+      </div>
+    </section>`;
+  }
+
+  SH.actions.sumRequest = (el) => {
+    const r = (SH.state.recordings || []).find((x) => x.id === el.dataset.id);
+    if (!r) return;
+    SH.store.put("requests/" + r.id, { courseId: r.courseId, status: "open", createdAt: Date.now() });
+  };
+
   SH.ui.summaries = function (courseId) {
     const c = SH.store.course(courseId);
     const list = SH.state.summaries
@@ -25,7 +71,7 @@
 
     if (!list.length) {
       return `<section class="card"><div class="empty"><b>עוד אין סיכומים לקורס הזה</b>
-        כשהקלטה חדשה תעלה ל-Panopto, הבוט יסכם אותה באותו יום או למחרת, לפי מספר השיעור והתאריך.</div></section>`;
+        בקש סיכום להקלטה מהרשימה שלמטה, והוא יופיע כאן.</div></section>${waiting(courseId)}`;
     }
 
     const known = list.find((s) => s.id === view.open);
@@ -43,7 +89,7 @@
           ${open ? page(s, c) : ""}
         </div>`;
       })
-      .join("")}</div>`;
+      .join("")}</div>${waiting(courseId)}`;
   };
 
   SH.actions.openSum = (el) => {

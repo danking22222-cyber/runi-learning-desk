@@ -3,6 +3,7 @@ css/layout.css
 css/components.css
 css/pages.css
 css/skin.css
+css/files.css
 js/utils.js
 js/store.js
 js/services.js
@@ -11,6 +12,8 @@ js/components/sidebar.js
 js/components/status.js
 js/components/notify.js
 js/components/today.js
+js/components/files.js
+js/components/viewer.js
 js/components/gcal.js
 js/components/academic.js
 js/components/tasks.js

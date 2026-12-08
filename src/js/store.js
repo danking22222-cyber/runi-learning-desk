@@ -67,6 +67,8 @@
 
   let db = null;
   const loaded = new Set();
+  const watched = new Set();
+  let changed = () => {};
   const queues = {};
 
   function errMsg(e) {
@@ -94,6 +96,7 @@
         writeCache();
         onChange0();
       };
+      changed = onChange;
       try {
         db = window.claude?.use ? await window.claude.use("db") : null;
       } catch {
@@ -161,6 +164,34 @@
     put(path, data) {
       if (!db) return;
       return queued(path, () => db.doc(path).set(data));
+    },
+
+    // collections only one view needs (recordings, requests): one live listener,
+    // opened the first time that view is drawn
+    watch(coll) {
+      if (!db || watched.has(coll)) return;
+      watched.add(coll);
+      db.collection(coll).onSnapshot(
+        (snap) => {
+          S[coll] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          changed();
+        },
+        () => {}
+      );
+    },
+
+    // a whole collection, read once (1000 is the store's largest page)
+    async all(coll) {
+      if (!db) return [];
+      const snap = await db.collection(coll).limit(1000).get();
+      return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+    },
+
+    // one document, or null
+    async get(path) {
+      if (!db) return null;
+      const d = await db.doc(path).get();
+      return d.exists ? d.data() : null;
     },
 
     // transcripts and course materials are big, so they are read on demand

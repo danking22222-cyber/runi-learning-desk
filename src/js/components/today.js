@@ -61,6 +61,31 @@
     }));
   }
 
+  // the lesson happening now, or the next one in the coming 7 days. This week comes from the
+  // timetable calendar when it is loaded, otherwise from the courses' fixed weekly lessons
+  SH.currentLesson = function () {
+    const now = nowMin();
+    const useCal = calendarHasToday() && SH.services.gcal.uni.length > 0;
+    const weekEnd = U.iso(U.addDays(new Date(), 6 - new Date().getDay()));
+    for (let i = 0; i <= 7; i++) {
+      const date = U.iso(U.addDays(new Date(), i));
+      const list = useCal && date <= weekEnd ? calendarOn(date).filter((e) => e.course && e.type !== "מבחן") : lessonsOn(date);
+      const l = list.find((x) => i > 0 || U.toMin(x.end || x.start) > now);
+      if (l)
+        return {
+          course: l.course,
+          date,
+          start: l.start,
+          end: l.end,
+          room: l.room || "",
+          type: l.type || "",
+          tutorial: /תרגול|תרגיל/.test(l.type || ""),
+          live: i === 0 && U.toMin(l.start) <= now,
+        };
+    }
+    return null;
+  };
+
   // a daily break at the university (system/config lunchBreak, e.g. "13:00-13:45"): not study time.
   // It belongs to study days only: on a day with no classes there is no break
   function breakSpan(items) {

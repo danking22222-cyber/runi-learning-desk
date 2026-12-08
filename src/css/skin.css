@@ -2375,47 +2375,6 @@ h3 {
   white-space: nowrap;
 }
 
-/* ---------- per-course switch for automatic summaries ---------- */
-.btn.auto-sum {
-  gap: 9px;
-}
-
-.auto-sum .sw {
-  position: relative;
-  width: 30px;
-  height: 17px;
-  border-radius: 999px;
-  background: var(--line);
-  transition: background 0.15s;
-  flex: none;
-}
-
-.auto-sum .sw i {
-  position: absolute;
-  top: 2px;
-  inset-inline-start: 2px;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-  transition: inset-inline-start 0.15s;
-}
-
-.btn.auto-sum.on {
-  border-color: var(--t-done);
-  color: var(--t-done);
-  background: var(--t-done-bg);
-}
-
-.auto-sum.on .sw {
-  background: var(--t-done);
-}
-
-.auto-sum.on .sw i {
-  inset-inline-start: 15px;
-}
-
 /* ---------- first paint and page changes ---------- */
 .sk-card {
   height: 220px;

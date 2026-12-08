@@ -157,6 +157,7 @@
       <div class="wrap stack">
         ${SH.ui.statusAlert()}
         ${SH.ui.banner()}
+        ${SH.ui.nowLecture()}
         ${SH.ui.search()}
         ${U.withIll(SH.ui.moodleAsk(), "ask")}
         ${U.withIll(SH.ui.today(), "cafe")}

@@ -1,0 +1,151 @@
+// Course files from Moodle (collection "files"): read once when first needed, then shared by
+// the course's materials tab, the "lecture of now" card, search and "ask Moodle".
+(function () {
+  const U = SH.utils;
+  const st = SH.store;
+  const TYPE = { lecture: "הרצאה", tutorial: "תרגול", other: "אחר" };
+  const view = (SH.view.mats = SH.view.mats || { filter: "all" });
+
+  const F = (SH.files = { state: "idle", list: [] });
+  let map = new Map();
+  let pending = null;
+
+  F.load = function () {
+    if (pending) return pending;
+    // before the database answers there is nothing to read; the next draw asks again
+    if (st.mode !== "live") return Promise.resolve(F.list);
+    F.state = "loading";
+    pending = st.all("files").then(
+      (list) => {
+        F.list = list.sort((a, b) => (+b.modified || 0) - (+a.modified || 0));
+        map = new Map(F.list.map((f) => [f.id, f]));
+        F.state = "ok";
+        SH.render();
+        return F.list;
+      },
+      () => {
+        F.state = "error"; // stays until "try again", so a failure does not loop
+        SH.render();
+        return [];
+      }
+    );
+    return pending;
+  };
+  SH.actions.filesRetry = () => {
+    pending = null;
+    F.load();
+    SH.render();
+  };
+  const waiting = () => st.mode === "loading" || F.state === "loading";
+
+  F.byId = (id) => map.get(id);
+  F.of = (courseId) => F.list.filter((f) => f.courseId === courseId);
+  F.has = (f) => !!f.assetId;
+  F.url = (f) => {
+    const u = f.assetUrl;
+    if (typeof u === "string" && (u.startsWith("/_blob/") || u.startsWith(location.origin + "/_blob/"))) return u;
+    return "/_blob/" + encodeURIComponent(f.assetId);
+  };
+  F.moodle = (f) => (/^https:\/\//.test(f.moodleUrl || "") ? f.moodleUrl : "");
+  F.label = (f) => (f.kind === "slides" ? "פתח מצגת" : "פתח קובץ");
+
+  // a source of an "ask Moodle" answer that is one of these files
+  F.match = function (s) {
+    if (!s || /^(announcement|info|data|summary)$/.test(s.kind || "")) return null;
+    const mine = F.of(s.courseId);
+    const title = String(s.title || "");
+    const named = mine.find((f) => f.fileName && (title === f.fileName || title.endsWith("· " + f.fileName) || title.startsWith(f.fileName + " (")));
+    if (named) return named;
+    const there = s.url ? mine.filter((f) => f.moodleUrl === s.url) : [];
+    if (there.length === 1) return there[0];
+    return mine.find((f) => f.title === title) || null;
+  };
+
+  F.openButton = function (f, cls = "sm") {
+    if (F.has(f)) return `<button class="btn ${cls}" data-act="openFile" data-id="${U.esc(f.id)}">${F.label(f)}</button>`;
+    const url = F.moodle(f);
+    return url ? `<a class="btn ${cls}" href="${U.esc(url)}" target="_blank" rel="noopener">פתח במודל ${U.I.ext}</a>` : "";
+  };
+
+  const size = (n) => (+n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : +n > 0 ? `${Math.max(1, Math.round(n / 1024))} KB` : "");
+  const date = (ms) => (+ms > 0 ? U.short(U.iso(new Date(+ms))) : "");
+
+  F.row = function (f, withCourse) {
+    const c = withCourse ? st.course(f.courseId) : null;
+    const meta = [c ? c.short || c.name : "", TYPE[f.lessonType] || "", date(f.modified), size(f.sizeBytes)].filter(Boolean).map(U.esc).join(" · ");
+    return `<li class="fl-row">
+      <span class="fl-main"><b>${U.esc(f.title || f.fileName)}</b><span class="muted small">${meta}</span></span>
+      <span class="fl-act">${F.openButton(f)}</span>
+    </li>`;
+  };
+
+  // ---------- the course's "materials" tab ----------
+  SH.ui.materials = function (c) {
+    F.load();
+    const all = F.of(c.id);
+    const shown = view.filter === "all" ? all : all.filter((f) => f.lessonType === view.filter);
+    const chip = (k, label) => `<button class="mk-chip fl-chip" data-act="matFilter" data-v="${k}" aria-pressed="${view.filter === k}">${label}</button>`;
+    let body;
+    if (waiting()) body = '<div class="empty" role="status">טוען את החומרים…</div>';
+    else if (F.state === "error") body = '<div class="empty"><b>לא הצלחתי לטעון את רשימת הקבצים</b><button class="btn sm" data-act="filesRetry">נסה שוב</button></div>';
+    else if (!all.length) body = '<div class="empty"><b>עוד אין כאן חומרים</b>מצגות וקבצים שיעלו למודל יופיעו כאן אחרי הריצה הבאה של הבוט.</div>';
+    else if (!shown.length) body = '<div class="empty"><b>אין קבצים מהסוג הזה</b>אפשר לבחור "הכל" ולראות את כל החומרים.</div>';
+    else {
+      // the list is newest first, so sections come out ordered by their newest file
+      const groups = new Map();
+      shown.forEach((f) => {
+        const k = f.section || "ללא יחידה";
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(f);
+      });
+      body = [...groups].map(([name, list]) => `<h3 class="fl-sec">${U.esc(name)}</h3><ul class="fl">${list.map((f) => F.row(f)).join("")}</ul>`).join("");
+    }
+    return `<section class="card">
+      <div class="card-h"><h2>חומרים</h2><span class="muted small">מצגות וקבצים מהמודל</span></div>
+      <div class="card-b">
+        ${all.length ? `<div class="mk-chips" role="group" aria-label="סינון לפי סוג מפגש">${chip("all", "הכל")}${chip("lecture", "הרצאות")}${chip("tutorial", "תרגולים")}</div>` : ""}
+        ${body}
+      </div>
+    </section>`;
+  };
+  SH.actions.matFilter = (el) => {
+    view.filter = el.dataset.v;
+    SH.render();
+  };
+
+  // ---------- home: the lecture of now ----------
+  SH.ui.nowLecture = function () {
+    const l = SH.currentLesson();
+    if (!l) return "";
+    F.load();
+    const c = l.course;
+    const want = l.tutorial ? "tutorial" : "lecture";
+    const mine = F.of(c.id);
+    const file = mine.find((f) => f.lessonType === want) || mine.find((f) => f.lessonType === "lecture");
+    const days = U.dayDiff(l.date);
+    const day = days === 0 ? "היום" : days === 1 ? "מחר" : U.long(l.date);
+    const time = `${day} ${l.start}${l.end ? "–" + l.end : ""}`;
+    let main = "";
+    let note = "";
+    if (file) {
+      main = F.openButton(file, "primary");
+      note = `${file.lessonType !== want ? "אין עדיין קובץ תרגול. ההרצאה האחרונה: " : ""}${U.esc(file.title || file.fileName)}`;
+    } else if (waiting()) note = "טוען את החומרים…";
+    else if (F.state === "error") note = "לא הצלחתי לטעון את רשימת הקבצים.";
+    else note = "עוד אין באתר קובץ לשיעור הזה.";
+    return `<section class="card now-card" aria-labelledby="now-h" style="--cc:${U.esc(c.color || "")}">
+      <div class="card-h"><h2 id="now-h">ההרצאה של עכשיו</h2><span class="td-tag ${l.live ? "live" : ""}">${l.live ? "עכשיו" : "הבא"}</span></div>
+      <div class="card-b now-b">
+        <div class="now-what">
+          <b class="now-course">${U.esc(c.name)}</b>
+          <span class="muted">${[time, l.type, l.room].filter(Boolean).map(U.esc).join(" · ")}</span>
+          <span class="small now-file">${note}</span>
+        </div>
+        <div class="now-act">
+          ${main}
+          <button class="now-more" data-act="go" data-page="course" data-id="${U.esc(c.id)}" data-tab="files">כל החומרים של הקורס</button>
+        </div>
+      </div>
+    </section>`;
+  };
+})();

@@ -6,6 +6,7 @@
   const TABS = [
     ["tasks", "משימות"],
     ["sums", "סיכומים"],
+    ["files", "חומרים"],
     ["exams", "מבחנים והכנה"],
     ["cards", "כרטיסיות"],
     ["ask", "שאל את הקורס"],
@@ -14,7 +15,7 @@
   ];
 
   // a drawing for each part of the course
-  const TAB_ILL = { tasks: "tasks", sums: "notes", exams: "exams", cards: "cards", ask: "ask", enrich: "sea", board: "column" };
+  const TAB_ILL = { tasks: "tasks", sums: "notes", files: "courses", exams: "exams", cards: "cards", ask: "ask", enrich: "sea", board: "column" };
 
   function lecturers(c) {
     const ls = c.lecturers || [];
@@ -40,13 +41,6 @@
       .join("");
   }
 
-  function autoButton(c) {
-    const on = !!c.autoSummaries;
-    return `<button class="btn auto-sum ${on ? "on" : ""}" data-act="autoSum" data-id="${U.esc(c.id)}" aria-pressed="${on}" title="הבוט יסכם הקלטות חדשות מ-Panopto לקורס הזה">
-      <span class="sw" aria-hidden="true"><i></i></span>${on ? "סיכומים אוטומטיים פעילים" : "הפעל סיכומים אוטומטיים"}
-    </button>`;
-  }
-
   SH.pages.course = function () {
     const c = SH.store.course(SH.view.courseId);
     if (!c) {
@@ -59,12 +53,13 @@
 
     const sumsN = SH.state.summaries.filter((s) => s.courseId === c.id).length;
     const openN = SH.state.tasks.filter((t) => t.courseId === c.id && !t.done).length;
-    const count = { tasks: openN, sums: sumsN };
+    const count = { tasks: openN, sums: sumsN, files: SH.files.of(c.id).length };
 
     let body = "";
     const art = (html) => U.withIll(html, TAB_ILL[tab] || "calendar");
     if (tab === "tasks") body = art(SH.ui.tasks(c.id));
     if (tab === "sums") body = SH.ui.summaries(c.id);
+    if (tab === "files") body = art(SH.ui.materials(c));
     if (tab === "exams") body = SH.ui.exams(c);
     if (tab === "cards") body = art(SH.ui.flashcards(c.id));
     if (tab === "ask") body = art(SH.ui.ask(c));
@@ -92,7 +87,7 @@
           <h1>${U.esc(c.name)}</h1>
           ${lecturers(c)}
           ${grading}
-          <div class="ch-actions">${actions(c)}${c.kind === "general" ? "" : autoButton(c)}</div>
+          <div class="ch-actions">${actions(c)}</div>
           <nav class="tabs" aria-label="חלקי הקורס">${tabs
             .map(([k, label]) => `<button class="tab ${tab === k ? "on" : ""}" data-act="tab" data-v="${k}" ${tab === k ? 'aria-current="page"' : ""}>${label}${count[k] ? `<span class="tcount">${count[k]}</span>` : ""}</button>`)
             .join("")}</nav>
@@ -102,15 +97,6 @@
         ${SH.ui.statusAlert()}
         ${body}
       </div>`;
-  };
-
-  // automatic Panopto summaries are opt-in, per course
-  SH.actions.autoSum = (el) => {
-    const c = SH.store.course(el.dataset.id);
-    if (!c) return;
-    const on = !c.autoSummaries;
-    SH.store.update("courses", c.id, { autoSummaries: on });
-    U.toast(on ? `סיכומים אוטומטיים הופעלו ל${c.short || c.name}. הבוט יסכם את ההקלטות החדשות בריצה הבאה.` : `סיכומים אוטומטיים כובו ל${c.short || c.name}.`);
   };
 
   SH.actions.tab = (el) => {
