@@ -10,6 +10,70 @@
     });
   }
 
+  // ---------- grade items from Moodle (collection "gradeitems", one document per course) ----------
+  const TYPE = { quiz: "בוחן", exam: "מבחן", assign: "מטלה", assignment: "מטלה", forum: "פורום", attendance: "נוכחות", total: "ציון כולל", course: "ציון כולל" };
+  const has = (x) => x !== undefined && x !== null && x !== "" && x !== "-";
+  const when = (d) => {
+    if (!has(d)) return "";
+    if (/^\d{4}-\d\d-\d\d/.test(d)) return String(d).slice(0, 10);
+    const n = +d;
+    return n > 0 ? U.iso(new Date(n < 1e12 ? n * 1000 : n)) : String(d);
+  };
+  const percent = (i) => {
+    let p = parseFloat(i.percent);
+    if (isNaN(p) && +i.max > 0 && has(i.grade)) p = (+i.grade / +i.max) * 100;
+    return isNaN(p) ? "" : Math.round(p * 10) / 10 + "%";
+  };
+
+  // the items of one course, cleaned up; `docs` defaults to what the page has
+  SH.gradeItems = (courseId, docs = SH.state.gradeitems || []) => {
+    const doc = docs.find((d) => d.id === courseId);
+    return (Array.isArray(doc?.items) ? doc.items : [])
+      .filter((i) => i && i.name)
+      .map((i) => ({
+        name: String(i.name),
+        type: TYPE[String(i.type || "").toLowerCase()] || String(i.type || ""),
+        grade: has(i.grade) ? String(i.grade) : "",
+        max: has(i.max) ? String(i.max) : "",
+        percent: percent(i),
+        date: when(i.date),
+        feedback: String(i.feedback || "").replace(/<[^>]*>/g, " ").replace(/[ \t]+/g, " ").trim(),
+      }));
+  };
+
+  const itemRows = (items) =>
+    `<ul class="fl">${items
+      .map((i) => {
+        const meta = [i.type, i.date ? U.short(i.date) : "", i.percent].filter(Boolean).map(U.esc).join(" · ");
+        const score = i.grade ? `<bdi dir="ltr">${U.esc(i.grade)}${i.max ? " / " + U.esc(i.max) : ""}</bdi>` : '<span class="muted">עוד אין ציון</span>';
+        return `<li class="fl-row">
+          <span class="fl-main"><b>${U.esc(i.name)}</b>${meta ? `<span class="muted small">${meta}</span>` : ""}${i.feedback ? `<span class="small gi-fb">משוב: ${U.esc(i.feedback)}</span>` : ""}</span>
+          <span class="fl-act gi-score">${score}</span>
+        </li>`;
+      })
+      .join("")}</ul>`;
+
+  SH.ui.courseGrades = function (course) {
+    st.watch("gradeitems");
+    const items = SH.gradeItems(course.id);
+    if (!items.length) return "";
+    return `<section class="card">
+      <div class="card-h"><h2>ציונים בקורס</h2><span class="muted small">מהמודל</span></div>
+      <div class="card-b">${itemRows(items)}</div>
+    </section>`;
+  };
+
+  function breakdown(list) {
+    st.watch("gradeitems");
+    const parts = list
+      .map((r) => {
+        const items = SH.gradeItems(r.c.id);
+        return items.length ? `<h3 class="gi-course">${U.esc(r.c.name)}</h3>${itemRows(items)}` : "";
+      })
+      .join("");
+    return parts ? `<div class="card-b">${parts}</div>` : "";
+  }
+
   SH.ui.grades = function () {
     const list = rows();
     let sum = 0;
@@ -38,6 +102,7 @@
           )
           .join("")}</tbody>
       </table></div>
+      ${breakdown(list)}
       <div class="legend">ציונים שיתפרסמו במודל ייכנסו לכאן אוטומטית. אפשר גם להזין ידנית.</div>
     </section>`;
   };

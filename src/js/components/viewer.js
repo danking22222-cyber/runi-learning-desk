@@ -55,7 +55,7 @@
         <div class="pv-scroll" dir="ltr" tabindex="0" aria-label="עמודי הקובץ"><div class="pv-pages"></div></div>
         <div class="pv-state" role="status"></div>
         <aside class="pv-sum" hidden aria-label="סיכום הקובץ">
-          <div class="pv-sum-h"><h2>סיכום</h2><button class="btn sm" data-pv="sumclose">סגור</button></div>
+          <div class="pv-sum-h"><h2>סיכום</h2><span class="pv-sum-tools"><button class="btn sm" data-pv="pdf" hidden>שמירה כ-PDF</button><button class="btn sm" data-pv="sumclose">סגור</button></span></div>
           <div class="pv-sum-b"><p class="pv-sum-note muted small" role="status"></p><div class="md"></div></div>
         </aside>
       </div>`;
@@ -345,11 +345,18 @@
       if (retry) el.insertAdjacentHTML("beforeend", ' <button class="btn sm" data-pv="sum">נסה שוב</button>');
     };
     const show = (body) => ($(v, ".pv-sum .md").innerHTML = U.md(body));
+    // offered once the text has stopped changing
+    const savable = (body) => {
+      v.sumBody = body;
+      $(v, '[data-pv="pdf"]').hidden = !SH.services.downloads || !body;
+    };
+    savable("");
     try {
       note("בודק אם כבר יש סיכום…");
       const saved = made.get(f.id) || (await st.get("filesummaries/" + f.id).catch(() => null));
       if (saved && saved.body && (saved.hash || "") === hash) {
         show(saved.body);
+        savable(saved.body);
         note("");
         v.summed = true;
         return;
@@ -395,18 +402,30 @@ ${src.text}
       }
       if (v.closed) return;
       show(body);
+      savable(body);
       note([src.cut ? "הקובץ ארוך, והסיכום מבוסס על החלק הראשון שלו." : "", r.truncated ? "הסיכום נקטע באמצע." : ""].filter(Boolean).join(" "));
       v.summed = true;
     } catch (e) {
       if (v.closed || e?.code === "cancelled") return;
-      if (e?.text) show(e.text);
+      if (e?.text) {
+        show(e.text);
+        savable(e.text);
+      }
       note(ERR[e?.code] || "הסיכום לא הושלם.", true);
     } finally {
       v.summing = false;
     }
   }
 
+  function savePdf(v) {
+    const f = v.f;
+    const c = st.course(f.courseId);
+    const name = f.title || f.fileName || "קובץ";
+    SH.pdf.save({ title: `סיכום: ${name}`, meta: c ? c.short || c.name : "", markdown: v.sumBody, filename: `סיכום - ${name}` });
+  }
+
   const TOOLS = {
+    pdf: savePdf,
     close: (v) => v.dlg.close(),
     in: (v) => zoom(v, 1.25),
     out: (v) => zoom(v, 0.8),

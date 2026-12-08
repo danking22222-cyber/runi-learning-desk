@@ -26,7 +26,8 @@
   const bytes = (s) => enc.encode(s).length;
   const FACTS_MAX = 80000; // bytes
   const PASS_MAX = 60000;
-  const KIND = { announcement: "הודעה", assignment: "מטלה", syllabus: "סילבוס", info: "דף הקורס", slides: "מצגת", exam: "מבחן או בוחן", exercise: "תרגיל", material: "חומר קורס", summary: "סיכום הרצאה", data: "נתוני האתר" };
+  const KIND = { announcement: "הודעה", assignment: "מטלה", syllabus: "סילבוס", info: "דף הקורס", slides: "מצגת", exam: "מבחן או בוחן", exercise: "תרגיל", material: "חומר קורס", summary: "סיכום הרצאה", data: "נתוני האתר", grades: "ציונים" };
+  const GRADES_MAX = 30000; // bytes, kept for grade lines before anything else
   // example questions, made from the student's own courses
   function examples() {
     const cs = st.semesterCourses().concat(st.generalCourses());
@@ -280,7 +281,13 @@
       const picked = s.length ? s : list;
       return ids.length === 1 ? SH.files.latest(picked) : picked;
     };
-    const of = (t) => prefer(pool.filter((f) => f.lessonType === t));
+    const of = (t) => {
+      const list = pool.filter((f) => f.lessonType === t);
+      if (t !== "tutorial") return prefer(list);
+      const slides = want.slides ? list.filter((f) => f.kind === "slides") : [];
+      const picked = slides.length ? slides : list;
+      return ids.length === 1 ? SH.files.tutorials(ids[0], picked) : SH.files.mine(picked);
+    };
     let found;
     if (type) {
       found = of(type).slice(0, want.many ? 6 : 1);
@@ -317,10 +324,32 @@
       });
   }
 
+  // grade items are their own sources and go in first, so the size caps never drop them
+  function gradeDocs(courseIds, docs) {
+    const list = SH.state.courses
+      .filter((c) => !courseIds.length || courseIds.includes(c.id))
+      .map((c) => ({ c, items: SH.gradeItems(c.id, docs) }))
+      .filter((x) => x.items.length);
+    const each = GRADES_MAX / (list.length || 1);
+    return list.map(({ c, items }) => {
+      const line = (i, fb) =>
+        `ציון בפריט "${i.name}"${i.type ? ` (${i.type})` : ""}: ${i.grade ? `${i.grade}${i.max ? " מתוך " + i.max : ""}${i.percent ? ` (${i.percent})` : ""}` : "עוד אין ציון"}${i.date ? ", " + i.date : ""}${fb && i.feedback ? ". משוב: " + i.feedback.slice(0, fb) : ""}`;
+      // over budget: shorter feedback, then none, then the oldest lines go
+      let text = "";
+      for (const fb of [600, 150, 0]) {
+        text = [`ציונים בקורס ${c.name}:`, ...items.map((i) => line(i, fb))].join("\n");
+        if (bytes(text) <= each) break;
+      }
+      const lines = text.split("\n");
+      while (lines.length > 2 && bytes(lines.join("\n")) > each) lines.splice(1, 1);
+      return { kind: "grades", title: `ציונים: ${c.short || c.name}`, url: "", courseId: c.id, text: lines.join("\n") };
+    });
+  }
+
   async function gather(q, prev) {
     let ids = coursesIn(q);
     if (!ids.length && prev) ids = prev; // a follow-up stays on the same course
-    const core = await loadCore();
+    const [core, gradeitems] = await Promise.all([loadCore(), st.all("gradeitems").catch(() => SH.state.gradeitems || [])]);
     const scope = ids.length ? ids : SH.state.courses.map((c) => c.id);
     v.stage = "קורא את החומרים…";
     SH.render();
@@ -337,7 +366,7 @@
     };
     // the short official texts go in whole: of the asked courses, or of all of them
     let used = 0;
-    const official = facts(ids).concat(core.filter((d) => scope.includes(d.courseId)).sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))));
+    const official = gradeDocs(ids, gradeitems).concat(facts(ids), core.filter((d) => scope.includes(d.courseId)).sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))));
     official.forEach((d) => {
       const n = bytes(d.text) + 160;
       if (d.kind === "syllabus" && n > 24000) return;
@@ -489,7 +518,7 @@ ${body || "(אין מקורות)"}
     const c = st.course(s.courseId);
     const label = `<b>${i + 1}</b><span class="mk-src-t">${U.esc(s.title)}</span><span class="muted small">${U.esc(KIND[s.kind] || "חומר")}${c ? " · " + U.esc(c.short || c.name) : ""}</span>`;
     if (/^https:\/\//.test(s.url || "")) return `<a class="mk-src" href="${U.esc(s.url)}" target="_blank" rel="noopener">${label}${U.I.ext}</a>`;
-    const tab = s.kind === "summary" ? "sums" : "tasks";
+    const tab = s.kind === "summary" ? "sums" : s.kind === "grades" ? "exams" : "tasks";
     return c && s.kind !== "syllabus"
       ? `<button class="mk-src" data-act="go" data-page="course" data-id="${U.esc(c.id)}" data-tab="${tab}">${label}</button>`
       : `<span class="mk-src">${label}</span>`;
@@ -570,5 +599,5 @@ ${body || "(אין מקורות)"}
   };
 
   // for checks
-  SH.maskDebug = { gather, coursesIn, promptFor, fileIntent };
+  SH.maskDebug = { fileAnswer, gather, coursesIn, promptFor, fileIntent };
 })();

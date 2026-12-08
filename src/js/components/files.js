@@ -107,6 +107,70 @@
       .map((r) => r.f);
   };
 
+  // ---------- the student's own tutorial group ----------
+  // system/config.groups: {courseId: ["קובי", "Kobi", ...]} names the student's instructor
+  const low = (s) => String(s || "").toLowerCase().replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
+  const whole = (text, name) => {
+    const t = low(text);
+    for (let i = t.indexOf(name); i >= 0; i = t.indexOf(name, i + 1)) {
+      const after = t[i + name.length] || "";
+      const before = t.slice(0, i);
+      // Hebrew attaches letters in front of a name ("של קובי", "לקובי"), never after
+      if (!/[a-zא-ת]/.test(after) && /(^|[^a-zא-ת])[ולש]{0,2}$/.test(before)) return true;
+    }
+    return false;
+  };
+  const textsOf = (f) => [f.section, f.title, f.fileName];
+
+  // splits one course's tutorial files into the student's own and the rest, leaving out
+  // the ones that belong to another instructor
+  function split(courseId, list) {
+    const names = ((SH.state.config?.groups || {})[courseId] || []).map(low).filter((n) => n.length > 1);
+    const isOwn = (f) => textsOf(f).some((t) => names.some((n) => whole(t, n)));
+    const own = names.length ? list.filter(isOwn) : [];
+    if (!own.length) return { own, rest: list };
+    // other instructors: the course's staff, and folders named like the student's own
+    // ("תרגול - קובי" next to "תרגול - דנה")
+    const staff = (st.course(courseId)?.lecturers || [])
+      .map((l) => low(l.name).replace(/^(ד"ר|ד״ר|פרופ'?|פרופ׳|מר|גב'?|dr\.?|prof\.?)\s+/, ""))
+      .filter((n) => n && !names.some((x) => n.includes(x)))
+      .flatMap((n) => [n, n.split(" ")[0]])
+      .filter((n) => n.length > 1);
+    const shapes = [];
+    own.forEach((f) => {
+      const s = low(f.section);
+      names.forEach((n) => {
+        const i = s.indexOf(n);
+        if (i >= 0 && (i > 0 || s.length > n.length)) shapes.push([s.slice(0, i), s.slice(i + n.length)]);
+      });
+    });
+    const theirs = (f) => {
+      if (textsOf(f).some((t) => staff.some((n) => whole(t, n)))) return true;
+      const s = low(f.section);
+      return shapes.some(([a, b]) => {
+        if (s.length <= a.length + b.length || !s.startsWith(a) || !s.endsWith(b)) return false;
+        const mid = s.slice(a.length, s.length - b.length);
+        return /^[a-zא-ת'׳.]+( [a-zא-ת'׳.]+)?$/.test(mid);
+      });
+    };
+    return { own, rest: list.filter((f) => !isOwn(f) && !theirs(f)) };
+  }
+
+  // one course's tutorial files, latest first, the student's own group before shared files
+  F.tutorials = function (courseId, list) {
+    const { own, rest } = split(courseId, list);
+    return F.latest(own).concat(F.latest(rest));
+  };
+  // across courses: drop other instructors' files, keep the given order
+  F.mine = function (list) {
+    const keep = new Set();
+    new Set(list.map((f) => f.courseId)).forEach((id) => {
+      const { own, rest } = split(id, list.filter((f) => f.courseId === id));
+      own.concat(rest).forEach((f) => keep.add(f));
+    });
+    return list.filter((f) => keep.has(f));
+  };
+
   SH.actions.filesRetry = () => {
     pending = null;
     F.state = "idle";
@@ -128,7 +192,7 @@
 
   // a source of an "ask Moodle" answer that is one of these files
   F.match = function (s) {
-    if (!s || /^(announcement|info|data|summary)$/.test(s.kind || "")) return null;
+    if (!s || /^(announcement|info|data|summary|grades)$/.test(s.kind || "")) return null;
     const mine = F.of(s.courseId);
     const title = String(s.title || "");
     const named = mine.find((f) => f.fileName && (title === f.fileName || title.endsWith("· " + f.fileName) || title.startsWith(f.fileName + " (")));
@@ -198,7 +262,10 @@
     const c = l.course;
     const want = l.tutorial ? "tutorial" : "lecture";
     const mine = F.of(c.id);
-    const newest = (type) => F.latest(mine.filter((f) => f.lessonType === type))[0];
+    const newest = (type) => {
+      const list = mine.filter((f) => f.lessonType === type);
+      return (type === "tutorial" ? F.tutorials(c.id, list) : F.latest(list))[0];
+    };
     const file = newest(want) || newest("lecture");
     const days = U.dayDiff(l.date);
     const day = days === 0 ? "היום" : days === 1 ? "מחר" : U.long(l.date);

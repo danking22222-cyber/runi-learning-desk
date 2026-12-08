@@ -176,7 +176,10 @@
           S[coll] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
           changed();
         },
-        () => {}
+        () => {
+          S[coll] = S[coll] || [];
+          changed();
+        }
       );
     },
 

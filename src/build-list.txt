@@ -12,6 +12,7 @@ js/components/sidebar.js
 js/components/status.js
 js/components/notify.js
 js/components/today.js
+js/components/pdfexport.js
 js/components/files.js
 js/components/viewer.js
 js/components/gcal.js

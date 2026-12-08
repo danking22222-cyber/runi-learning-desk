@@ -12,10 +12,24 @@
       <header class="page-run"><span class="c">${U.esc(c ? c.short || c.name : "")}</span><span>${isTut ? "תרגול לשיעור" : "שיעור"} ${U.esc(s.lesson || "")}</span></header>
       <h2 class="page-title">${U.esc(s.title)}</h2>
       <div class="page-meta">${meta}</div>
+      ${SH.services.downloads && s.body ? `<div class="page-tools"><button class="btn sm" data-act="pdfSum" data-id="${U.esc(s.id)}">שמירה כ-PDF</button></div>` : ""}
       <div class="md">${U.md(s.body)}</div>
       <footer class="page-foot">${U.esc(s.lesson || "")}</footer>
     </article></div>`;
   }
+
+  SH.actions.pdfSum = (el) => {
+    const s = SH.state.summaries.find((x) => x.id === el.dataset.id);
+    if (!s) return;
+    const c = SH.store.course(s.courseId);
+    const course = c ? c.short || c.name : "";
+    SH.pdf.save({
+      title: s.title || `סיכום שיעור ${s.lesson || ""}`,
+      meta: [course, s.lesson ? `שיעור ${s.lesson}` : "", U.long(s.date), s.lecturer].filter(Boolean).join(" · "),
+      markdown: s.body,
+      filename: [course, s.lesson ? `שיעור ${s.lesson}` : "", s.title].filter(Boolean).join(" - "),
+    });
+  };
 
   const length = (sec) => {
     const m = Math.round((+sec || 0) / 60);
