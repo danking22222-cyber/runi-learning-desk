@@ -37,10 +37,10 @@ def load():
     try:
         return json.load(open(MAN, encoding="utf-8"))
     except Exception:
-        return {"files": {}, "shards": {}, "pending": [], "gone": []}
+        return {"files": {}, "shards": {}, "pending": [], "gone": [], "l2": []}
 
 man = load()
-for k, v in (("files", {}), ("shards", {}), ("pending", []), ("gone", [])):
+for k, v in (("files", {}), ("shards", {}), ("pending", []), ("gone", []), ("l2", [])):
     man.setdefault(k, v)
 man.pop("docs", None)
 
@@ -50,6 +50,8 @@ def save():
     os.replace(tmp, MAN)
 
 if sys.argv[1:] == ["--done"]:
+    gone = set(man["gone"])
+    man["l2"] = sorted((set(man["l2"]) | set(man["pending"])) - gone)
     man["pending"], man["gone"] = [], []
     save()
     print('{"ok": true}')
@@ -467,6 +469,11 @@ if not bad:
             man["pending"].remove(sid)
         if sid not in man["gone"]:
             man["gone"].append(sid)
+# library2 migration: every shard not yet written there is pending, so the first run moves everything and partial runs recover
+man["l2"] = [s for s in man["l2"] if s in man["shards"]]
+for sid in sorted(man["shards"]):
+    if sid not in man["l2"] and sid not in man["pending"]:
+        man["pending"].append(sid)
 save()
 meta = {}
 for sid in sorted(man["pending"]):

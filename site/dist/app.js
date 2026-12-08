@@ -2603,11 +2603,24 @@ ${hist ? "\n--- השיחה עד עכשיו ---\n" + hist + "\n--- סוף השי�
     }
   }
 
-  // rows of the asset-based collection "library2" win over the old inline rows of "library", per course and set
+  // complete rows of the asset-based collection "library2" win over the old inline rows of "library", per course and set; a parts:0 row there means the set was removed
   async function libRows(where) {
     const [fresh, old] = await Promise.all([st.library(where, "library2").catch(() => []), st.library(where)]);
-    const has = new Set(fresh.map((r) => r.courseId + "|" + r.set));
-    return fresh.concat(old.filter((r) => !has.has(r.courseId + "|" + r.set)));
+    const group = (rows) => {
+      const g = {};
+      rows.forEach((r) => (g[r.courseId + "|" + r.set] = g[r.courseId + "|" + r.set] || []).push(r));
+      return g;
+    };
+    const f = group(fresh);
+    const o = group(old);
+    const out = [];
+    new Set(Object.keys(f).concat(Object.keys(o))).forEach((k) => {
+      const n = f[k];
+      if (n && n.some((r) => r.parts === 0)) return; // tombstone: the set is gone
+      if (n && n.length === n[0].parts && n.every((r) => r.parts === n[0].parts)) out.push(...n);
+      else if (o[k]) out.push(...o[k]);
+    });
+    return out;
   }
 
   let coreLoad = null;
