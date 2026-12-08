@@ -27,10 +27,13 @@
     SH.store.watch("recordings");
     SH.store.watch("requests");
     const done = new Set(SH.state.summaries.map((s) => s.panoptoId).filter(Boolean));
+    const reqs = new Map((SH.state.requests || []).map((r) => [r.id, r]));
+    // older than 45 days drops off the list, unless a request for it is still waiting
+    const since = U.iso(U.addDays(new Date(), -45));
     const recs = (SH.state.recordings || [])
       .filter((r) => r.courseId === courseId && !done.has(r.id))
+      .filter((r) => !r.date || r.date >= since || reqs.get(r.id)?.status === "open")
       .sort((a, b) => U.byDate(b, a));
-    const reqs = new Map((SH.state.requests || []).map((r) => [r.id, r]));
     const ask = (r, label) =>
       SH.store.canWrite() ? `<button class="btn sm" data-act="sumRequest" data-id="${U.esc(r.id)}" aria-label="${label}: ${U.esc(r.name)}">${label}</button>` : "";
     const state = (r, q) => {

@@ -1643,30 +1643,107 @@ window.SH = { ui: {}, pages: {}, actions: {}, forms: {}, view: {} };
   const F = (SH.files = { state: "idle", list: [] });
   let map = new Map();
   let pending = null;
+  let busy = false;
+  let readAt = 0;
+  let seenRun = null;
+  const TTL = 10 * 60000;
+
+  // read again after a bot run (system/status.lastRun) or after 10 minutes, on next use
+  function stale() {
+    const run = SH.state.system?.lastRun;
+    // the status can arrive after the first read: that is not a new run
+    if (run && !seenRun) seenRun = run;
+    return !busy && (Date.now() - readAt > TTL || (!!run && String(run) !== String(seenRun)));
+  }
 
   F.load = function () {
-    if (pending) return pending;
+    if (pending && !stale()) return pending;
     // before the database answers there is nothing to read; the next draw asks again
     if (st.mode !== "live") return Promise.resolve(F.list);
-    F.state = "loading";
+    busy = true;
+    seenRun = SH.state.system?.lastRun || null;
+    // a re-read keeps showing the old list meanwhile
+    if (F.state !== "ok") F.state = "loading";
+    const done = () => {
+      busy = false;
+      readAt = Date.now();
+      SH.render();
+      return F.list;
+    };
     pending = st.all("files").then(
       (list) => {
         F.list = list.sort((a, b) => (+b.modified || 0) - (+a.modified || 0));
         map = new Map(F.list.map((f) => [f.id, f]));
         F.state = "ok";
-        SH.render();
-        return F.list;
+        return done();
       },
       () => {
-        F.state = "error"; // stays until "try again", so a failure does not loop
-        SH.render();
-        return [];
+        if (F.state !== "ok") F.state = "error"; // no loop: next try on "try again" or after the TTL
+        return done();
       }
     );
     return pending;
   };
+
+  // ---------- which file is the latest lesson ----------
+  // Moodle's "modified" moves when an old file is edited, so the course's own order comes first:
+  // the section's number or date, then the lecture number or date in the file's name.
+  const WORD = "(?:הרצאה|שיעור|תרגול|מצגת|פרק|שבוע|יחידה|lecture|tutorial|class|week|unit|chapter|recitation)";
+  const BY_WORD = new RegExp(WORD + "[\\s_.#-]*(\\d{1,2}(?:\\.\\d{1,2})*)(?![\\d])", "i");
+  const BY_L = /(?:^|[^a-z])l(?:ec)?[\s_.-]*(\d{1,2}(?:\.\d{1,2})*)(?!\d)/i;
+  const DATE = /(?:^|[^\d.])(\d{1,2})\.(\d{1,2})(?:\.(20\d\d|\d\d))?(?!\d|\.\d)/;
+
+  function parse(text, modified) {
+    let s = String(text || "").replace(/\.(pptx?|pdf|docx?)$/i, "");
+    let num = null;
+    let m = BY_L.exec(s);
+    if (!m) {
+      m = BY_WORD.exec(s);
+      // "תרגול 12.11" is a date, "הרצאה 2.3" is a number
+      const d = m && /^(\d+)\.(\d+)$/.exec(m[1]);
+      if (d && +d[2] >= 1 && +d[2] <= 12 && +d[1] <= 31 && (+d[1] > 12 || d[2].length === 2)) m = null;
+    }
+    if (m) {
+      const [a, b = 0, c = 0] = m[1].split(".").map(Number);
+      num = a * 10000 + b * 100 + c;
+      s = s.replace(m[0], " ");
+    }
+    let date = null;
+    const d = DATE.exec(s);
+    if (d && +d[1] >= 1 && +d[1] <= 31 && +d[2] >= 1 && +d[2] <= 12) {
+      const ref = new Date(+modified || Date.now());
+      let y = d[3] ? (+d[3] < 100 ? 2000 + +d[3] : +d[3]) : ref.getFullYear();
+      // without a year: a date well after the file was saved belongs to last year
+      if (!d[3] && new Date(y, d[2] - 1, +d[1]) - ref > 60 * 864e5) y--;
+      date = +new Date(y, d[2] - 1, +d[1]);
+    }
+    return { num, date };
+  }
+
+  // one course's files, latest lesson first. A sign counts only when at least half of the
+  // files carry it, so one stray date in a name does not outrank everything else
+  F.latest = function (list) {
+    const rows = list.map((f) => {
+      const sec = parse(f.section, f.modified);
+      const name = parse(f.fileName, f.modified);
+      const title = parse(f.title, f.modified);
+      return { f, k: [sec.num, sec.date, name.num ?? title.num, name.date ?? title.date] };
+    });
+    const use = [0, 1, 2, 3].filter((i) => rows.filter((r) => r.k[i] != null).length * 2 >= rows.length);
+    return rows
+      .sort((a, b) => {
+        for (const i of use) {
+          const d = (b.k[i] ?? -1) - (a.k[i] ?? -1);
+          if (d) return d;
+        }
+        return (+b.f.modified || 0) - (+a.f.modified || 0);
+      })
+      .map((r) => r.f);
+  };
+
   SH.actions.filesRetry = () => {
     pending = null;
+    F.state = "idle";
     F.load();
     SH.render();
   };
@@ -1755,7 +1832,8 @@ window.SH = { ui: {}, pages: {}, actions: {}, forms: {}, view: {} };
     const c = l.course;
     const want = l.tutorial ? "tutorial" : "lecture";
     const mine = F.of(c.id);
-    const file = mine.find((f) => f.lessonType === want) || mine.find((f) => f.lessonType === "lecture");
+    const newest = (type) => F.latest(mine.filter((f) => f.lessonType === type))[0];
+    const file = newest(want) || newest("lecture");
     const days = U.dayDiff(l.date);
     const day = days === 0 ? "היום" : days === 1 ? "מחר" : U.long(l.date);
     const time = `${day} ${l.start}${l.end ? "–" + l.end : ""}`;
@@ -2833,10 +2911,13 @@ ${src.text}
     SH.store.watch("recordings");
     SH.store.watch("requests");
     const done = new Set(SH.state.summaries.map((s) => s.panoptoId).filter(Boolean));
+    const reqs = new Map((SH.state.requests || []).map((r) => [r.id, r]));
+    // older than 45 days drops off the list, unless a request for it is still waiting
+    const since = U.iso(U.addDays(new Date(), -45));
     const recs = (SH.state.recordings || [])
       .filter((r) => r.courseId === courseId && !done.has(r.id))
+      .filter((r) => !r.date || r.date >= since || reqs.get(r.id)?.status === "open")
       .sort((a, b) => U.byDate(b, a));
-    const reqs = new Map((SH.state.requests || []).map((r) => [r.id, r]));
     const ask = (r, label) =>
       SH.store.canWrite() ? `<button class="btn sm" data-act="sumRequest" data-id="${U.esc(r.id)}" aria-label="${label}: ${U.esc(r.name)}">${label}</button>` : "";
     const state = (r, q) => {
@@ -3497,9 +3578,11 @@ ${hist ? "\n--- השיחה עד עכשיו ---\n" + hist + "\n--- סוף השי�
     }
     const all = SH.files.list;
     const pool = ids.length ? all.filter((f) => ids.includes(f.courseId)) : all;
+    // within one course "latest" follows the lessons; across courses, the upload time
     const prefer = (list) => {
       const s = want.slides ? list.filter((f) => f.kind === "slides") : [];
-      return s.length ? s : list;
+      const picked = s.length ? s : list;
+      return ids.length === 1 ? SH.files.latest(picked) : picked;
     };
     const of = (t) => prefer(pool.filter((f) => f.lessonType === t));
     let found;

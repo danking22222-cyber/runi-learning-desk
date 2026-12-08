@@ -274,9 +274,11 @@
     }
     const all = SH.files.list;
     const pool = ids.length ? all.filter((f) => ids.includes(f.courseId)) : all;
+    // within one course "latest" follows the lessons; across courses, the upload time
     const prefer = (list) => {
       const s = want.slides ? list.filter((f) => f.kind === "slides") : [];
-      return s.length ? s : list;
+      const picked = s.length ? s : list;
+      return ids.length === 1 ? SH.files.latest(picked) : picked;
     };
     const of = (t) => prefer(pool.filter((f) => f.lessonType === t));
     let found;
