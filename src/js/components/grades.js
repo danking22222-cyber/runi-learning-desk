@@ -11,7 +11,7 @@
   }
 
   // ---------- grade items from Moodle (collection "gradeitems", one document per course) ----------
-  const TYPE = { quiz: "בוחן", exam: "מבחן", assign: "מטלה", assignment: "מטלה", forum: "פורום", attendance: "נוכחות", total: "ציון כולל", course: "ציון כולל" };
+  const TYPE = { quiz: "בוחן", exam: "מבחן", assign: "מטלה", assignment: "מטלה", forum: "פורום", attendance: "נוכחות", total: "ציון כולל", course: "ציון כולל", other: "אחר" };
   const has = (x) => x !== undefined && x !== null && x !== "" && x !== "-";
   const when = (d) => {
     if (!has(d)) return "";

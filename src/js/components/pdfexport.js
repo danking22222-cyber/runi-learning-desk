@@ -301,10 +301,14 @@
       push();
       // too long for a line of its own: first at the formula's spaces, then anywhere
       if (span(p, w.a, w.b, size) > max) {
-        const sp = p.chars.slice(w.a, w.b).indexOf(" ");
-        if (sp > 0) {
-          place({ a: w.a, b: w.a + sp });
-          return place({ a: w.a + sp + 1, b: w.b });
+        if (p.chars.slice(w.a, w.b).includes(" ")) {
+          let s = w.a;
+          for (let i = w.a; i <= w.b; i++)
+            if (i === w.b || p.chars[i] === " ") {
+              place({ a: s, b: i });
+              s = i + 1;
+            }
+          return;
         }
         let s = w.a;
         for (let i = w.a + 1; i <= w.b; i++)
