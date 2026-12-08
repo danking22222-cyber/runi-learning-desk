@@ -2,7 +2,9 @@
 # Read-only. Collects the full text of everything Moodle shows for the given courses
 # (slides, documents, announcements, assignments, quizzes, page texts) into JSON documents
 # for the "ask Moodle" library of the learning desk.
-#   moodle-sync.py <moodleCourseId> [<moodleCourseId> ...]
+#   moodle-sync.py [--stage DIR] <moodleCourseId> [<moodleCourseId> ...]
+# --stage DIR copies every changed shard into DIR and adds "paths": {id: full path of the copy} to the output
+# (the bot can only upload files its own session may read).
 # Also reads the student's own files from ~/.runi-desk/syllabi/<moodleCourseId>/ (syllabi that are not on Moodle).
 # Packs the text into a few small shards, ~/.runi-desk/library/shards/<id>.json, ready to be written to the
 # site's database (collection "library"), and prints one JSON line:
@@ -57,9 +59,16 @@ if sys.argv[1:] == ["--done"]:
     print('{"ok": true}')
     sys.exit(0)
 
-courses = [c for c in sys.argv[1:] if c.isdigit()]
+argv, stage = sys.argv[1:], None
+if "--stage" in argv:
+    i = argv.index("--stage")
+    if i + 1 >= len(argv):
+        sys.exit("usage: moodle-sync.py [--stage DIR] <moodleCourseId> ...")
+    stage = os.path.abspath(argv[i + 1])
+    del argv[i:i + 2]
+courses = [c for c in argv if c.isdigit()]
 if not courses:
-    sys.exit("usage: moodle-sync.py <moodleCourseId> ...")
+    sys.exit("usage: moodle-sync.py [--stage DIR] <moodleCourseId> ...")
 
 def ws(fn, *args):
     p = subprocess.run(sh("moodle.sh") + [fn, *args], capture_output=True, timeout=120)
@@ -486,5 +495,13 @@ for sid in sorted(man["pending"]):
     except Exception:
         continue
     meta[sid] = {k: src.get(k) for k in ("courseId", "set", "part", "parts")}
-print(json.dumps({"changed": sorted(man["pending"]), "removed": sorted(man["gone"]), "docs": sum(len(v) for v in library.values()),
-                  "notext": sorted(set(notext)), "failed": sorted(set(failed)), "meta": meta}, ensure_ascii=False))
+result = {"changed": sorted(man["pending"]), "removed": sorted(man["gone"]), "docs": sum(len(v) for v in library.values()),
+          "notext": sorted(set(notext)), "failed": sorted(set(failed)), "meta": meta}
+if stage:
+    os.makedirs(stage, exist_ok=True)
+    result["paths"] = {}
+    for sid in result["changed"]:
+        copy = os.path.join(stage, sid + ".json")
+        shutil.copyfile(os.path.join(SHARDS, sid + ".json"), copy)
+        result["paths"][sid] = copy
+print(json.dumps(result, ensure_ascii=False))

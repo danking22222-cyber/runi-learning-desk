@@ -1,6 +1,6 @@
 ---
 name: runi-learning-desk
-description: Sets up "My Moodle" (formerly "שולחן הלמידה") for a Reichman University (RUNI) student - a personal study site that collects Moodle announcements, deadlines, grades and course files twice a day, and can summarize Panopto lecture recordings for the courses the student switches on. Works without a browser sign-in, through the Moodle app key. Use when the student asks to install, set up, update or rebuild their learning desk, or to renew their Moodle key.
+description: Sets up "My Moodle" (formerly "שולחן הלמידה") for a Reichman University (RUNI) student - a personal study site that collects Moodle announcements, deadlines, grades and course files twice a day, shows the course presentations, and summarizes a Panopto lecture recording when the student asks for it on the site. Works without a browser sign-in, through the Moodle app key. Use when the student asks to install, set up, update or rebuild their learning desk, or to renew their Moodle key.
 ---
 
 **Which part to follow:** a new install - steps 1 to 9. "תעדכן את My Moodle" (or the old name, "תעדכן את שולחן הלמידה"), or the site says there is an update - the section "Updating". A new Moodle key - step 2.3 only. "חיברתי את היומן" (a calendar connected after the install) - the section "Connecting the calendar later". Summaries that do not arrive - "If something fails".
@@ -12,8 +12,8 @@ description: Sets up "My Moodle" (formerly "שולחן הלמידה") for a Reic
 This skill builds a personal study site for one Reichman student, plus one scheduled task that keeps it filled:
 
 - **The site**: a published artifact with a database (courses, tasks, deadlines, announcements, summaries, flashcards, grades). Its files are in `site/` next to this SKILL.md: a Tel Aviv minimalist design with a full-width beach banner, illustrated summary tiles, painted course covers, a day timeline and a Google Calendar week.
-- **The bot**: one scheduled task, twice a day (07:42, 19:42), running on the student's own computer. It reads Moodle through the Moodle app key (no browser, no sign-in), and summarizes new Panopto recordings only for courses where the student turned on "סיכומים אוטומטיים" on the course page. Prompt template: `prompts/bot.md`.
-- **Helpers** in `bin/`, installed to `~/.runi-desk/`: `moodle.sh` (read-only Moodle API), `moodle-file.sh` (file downloads), `panopto.py` (read-only Panopto: recordings and transcripts).
+- **The bot**: one scheduled task, twice a day (07:42, 19:42), running on the student's own computer. It reads Moodle through the Moodle app key (no browser, no sign-in), lists recent Panopto recordings and summarizes only the ones the student asked for on the site, and uploads the course files (as PDF) so they open from the site. Prompt template: `prompts/bot.md`.
+- **Helpers** in `bin/`, installed to `~/.runi-desk/`: `moodle.sh` (read-only Moodle API), `moodle-file.sh` (file downloads), `panopto.py` (read-only Panopto: recordings and transcripts), `moodle-sync.py` and `pdftext.py` (the "Ask Moodle" library), `moodle-files.py` and `to-pdf.ps1` (course files and presentations), `desk-update.sh` (updates).
 
 Every student gets their own site, their own key and their own data. Nothing is shared between students.
 
@@ -36,11 +36,11 @@ Tell the student in 3-4 lines what they are getting. Then check:
 2. **Artifact** and **ArtifactData** tools exist (load ArtifactData with ToolSearch).
 3. **Scheduled tasks**: `mcp__scheduled-tasks__create_scheduled_task` is available (load with ToolSearch). Without it the site can be built but nothing will update; say so and ask whether to continue.
 4. **Google Calendar** connector: optional. If connected, the timetable comes from it automatically. If it is not connected, tell them how in one line (Claude app settings → Connectors → Google Calendar → Connect, with the Google account that has their Reichman timetable) and ask whether to wait for it or continue without it.
-5. Tell them plainly: the bot runs only while the computer is on and the Claude app is open; summaries use part of their plan's usage, which is why they are capped (5 a day) and off by default.
+5. Tell them plainly: the bot runs only while the computer is on and the Claude app is open; summaries use part of their plan's usage, which is why they are made only on request and capped (5 a day). The course files are also saved on their computer, in `Documents/MyMoodle/`.
 
 ## Step 2 - Install the helpers and the Moodle key
 
-1. Copy everything in `bin/` (`moodle.sh`, `moodle-file.sh`, `panopto.py`, `moodle-sync.py`, `pdftext.py`, `desk-update.sh`) to `~/.runi-desk/` (create it with mode 700; scripts mode 700). Copy this skill's `REPO` file to `~/.runi-desk/repo` and its `VERSION` file to `~/.runi-desk/version`. On Windows, also **W2**.
+1. Copy everything in `bin/` (`moodle.sh`, `moodle-file.sh`, `panopto.py`, `moodle-sync.py`, `moodle-files.py`, `to-pdf.ps1`, `pdftext.py`, `desk-update.sh`) to `~/.runi-desk/` (create it with mode 700; scripts mode 700). Copy this skill's `REPO` file to `~/.runi-desk/repo` and its `VERSION` file to `~/.runi-desk/version`. On Windows, also **W2**.
 2. Write the current Moodle address to `~/.runi-desk/moodle-base`, without a trailing slash: `https://moodle.runi.ac.il/<year>` (the academic year in Moodle's path, e.g. `2027`). If unsure, ask the student which year their Moodle shows in the address bar.
 3. The Moodle app key. The student does this themselves; you never see the key. Tell them, in Hebrew:
    1. Open in Chrome or Edge (sign in to Moodle if asked; if Chrome asks to open an app, cancel):
@@ -73,7 +73,7 @@ The same three steps renew the key later, when the site says "צריך מפתח 
 4. Write `GROUP_RULES` as bullet lines, three spaces of indent, one per course that needed a choice, e.g.:
    `   - סטטיסטיקה רב-משתנית (2701533): ההרצאות של ד"ר X (שלישי 08:00), והתרגול של Y (רביעי 08:00). התעלם מהקלטות של קבוצות אחרות.`
    If no course needed a choice: `   - (אין קורסים עם כמה קבוצות)`.
-   If `find` fails, the student may simply have no recordings yet; continue - summaries stay off until it works.
+   If `find` fails, the student may simply have no recordings yet; continue - there is nothing to summarize until it works.
 
 ## Step 5 - Weekly timetable
 
@@ -88,7 +88,7 @@ Each lesson: `{day: 0-6 (0 = Sunday), start: "HH:MM", end: "HH:MM", type: "הר�
 
 1. Copy the `site/` folder from this skill into the working directory.
 2. Publish with the Artifact tool: `file_path` = the copied `index.html`, `root` = the copied site folder, `files` = every other file in it mapped to the same relative path (`dist/...`, `img/...`; the sources are in `src/` and are not published). `icon`: `book`. `title`: `My Moodle`.
-   `capabilities`: `{"db": {}, "sample": {}, "assets": {}}`, and add `"mcp": {"servers": [{"server": "Google Calendar", "tools": ["list_events"]}]}` only if that connector is connected.
+   `capabilities`: `{"db": {}, "sample": {}, "assets": {}, "downloads": true}`, and add `"mcp": {"servers": [{"server": "Google Calendar", "tools": ["list_events"]}]}` only if that connector is connected.
 3. Keep the artifact URL as `ARTIFACT_URL`.
 
 ## Step 7 - Seed the database
@@ -96,7 +96,7 @@ Each lesson: `{day: 0-6 (0 = Sunday), start: "HH:MM", end: "HH:MM", type: "הר�
 One `ArtifactData` batch to `ARTIFACT_URL`:
 
 - `courses/m<moodleId>` for each course:
-  `{name, short, slug, code, moodleId, color, kind: "course" | "general", order, lessons, lecturers: [], topics: [], enrichment: false, autoSummaries: false, links: {moodle: "<MOODLE_BASE>/course/view.php?id=<moodleId>"}}`
+  `{name, short, slug, code, moodleId, color, kind: "course" | "general", order, lessons, lecturers: [], topics: [], enrichment: false, links: {moodle: "<MOODLE_BASE>/course/view.php?id=<moodleId>"}}`
   - `short`: a short Hebrew name (2-3 words). `slug`: short Latin id (`stats`, `macro`, `socpsy`, `bio`, `orgmgmt`...). Course covers are picked by subject from the slug and name (statistics, biology/brain, psychology, economics, management); other courses get a line drawing.
   - `color`: a different one each, from `#2f5bd3 #0f8f9e #e0611a #c2417f #7d4fd6 #b07a12 #3f8a2a #d23c6e #1f8f5f #5a6acf`.
 - `system/status`: `{ok: true, needsLogin: false, lastRun: <now minus 14 days, in ms>, message: "ההתקנה הושלמה. הבוט אוסף את השבועיים האחרונים."}`
@@ -111,7 +111,7 @@ Remove the `[[IF_CALENDAR]]` / `[[/IF_CALENDAR]]` marker lines (keeping or delet
 
 Save the values for later updates in `~/.runi-desk/settings.json` (mode 600): `{"STUDENT_NAME": ..., "STUDENT_DESC": ..., "ARTIFACT_URL": ..., "MOODLE_USER_ID": ..., "TIMETABLE_CALENDAR_ID": "<id or empty>", "GROUP_RULES": ..., "SKIP_COURSES": ..., "DAILY_MAX": "5", "PY": "<PY>", "CALENDAR": true|false, "TASK_ID": "runi-desk"}`. It holds no key or password.
 
-Before creating it, tell the student in 2-3 lines what the bot does (twice a day it reads Moodle, and Panopto only for courses they switch on, and writes to their own site; it never submits or changes anything) and ask for an explicit yes. Create it only after the yes; the app may refuse to create it without one. Create it with `mcp__scheduled-tasks__create_scheduled_task`: taskId `runi-desk`, title `My Moodle: בוט Moodle (בוקר וערב)`, cron `42 7,19 * * *` (local time), the filled prompt.
+Before creating it, tell the student in 2-3 lines what the bot does (twice a day it reads Moodle and the list of Panopto recordings, summarizes only recordings they asked for, uploads course files to their own site and keeps copies in `Documents/MyMoodle/`; it never submits or changes anything in Moodle) and ask for an explicit yes. Create it only after the yes; the app may refuse to create it without one. Create it with `mcp__scheduled-tasks__create_scheduled_task`: taskId `runi-desk`, title `My Moodle: בוט Moodle (בוקר וערב)`, cron `42 7,19 * * *` (local time), the filled prompt.
 
 ## Step 8b - Ask Moodle
 
@@ -127,7 +127,7 @@ Before creating it, tell the student in 2-3 lines what the bot does (twice a day
 1. Run it once now (`mcp__scheduled-tasks__run_scheduled_task`), so the site fills today. If that call is refused, ask the student to open "Scheduled" in the Claude app's sidebar, pick "My Moodle", and press "Run now". On the first run Claude may ask to allow the helper scripts; tell the student to choose "אפשר תמיד" so later runs go on their own.
 2. Tell the student, briefly:
    - the site link (the publish card already shows it);
-   - to turn on automatic summaries, open a course and switch "הפעל סיכומים אוטומטיים";
+   - to get a lecture summary, ask for it on the site next to the recording; the next bot run writes it;
    - when the site says "צריך מפתח חדש למודל", ask Claude to renew the key (step 2.3);
    - the bot runs only while the computer is on and the Claude app is open.
 
@@ -138,7 +138,7 @@ When the student asks to update, or the site shows "יש גרסה חדשה":
 1. `~/.runi-desk/desk-update.sh check`. If `update=no`, say the desk is up to date and stop. If `~/.runi-desk/settings.json` or `~/.runi-desk/repo` is missing (an install from before updates existed), rebuild them: the repo from this skill's `REPO` file; the settings from the scheduled task's current prompt (`list_scheduled_tasks`) and the artifact URL in it.
 2. `~/.runi-desk/desk-update.sh fetch` prints the folder of the new version (`NEW`). Tell the student in 2-3 lines what changed, from the newest entries in `NEW/CHANGELOG.md`.
 3. Copy `NEW/bin/*` to `~/.runi-desk/` (mode 700), and replace `~/.claude/skills/runi-learning-desk` with a copy of `NEW`.
-4. The site: first read the live site's declaration (`read_declaration`) and call `declare_capabilities` once with the existing capabilities plus `assets: {}`, BEFORE publishing the new code. Then list the artifact's published files (`Artifact` action `list`, scope `files`, url = `ARTIFACT_URL`), then publish `NEW/site/index.html` to the same `url`, with `root` = `NEW/site` and `files` = every other file in `NEW/site`. Omit `icon` and `capabilities`, so the site keeps them; the student's data stays in its database. Files that exist on the site but not in `NEW/site` are mapped to `null`.
+4. The site: first read the live site's declaration (`read_declaration`) and call `declare_capabilities` once with the existing capabilities plus `assets: {}` and `downloads: true`, BEFORE publishing the new code. Then list the artifact's published files (`Artifact` action `list`, scope `files`, url = `ARTIFACT_URL`), then publish `NEW/site/index.html` to the same `url`, with `root` = `NEW/site` and `files` = every other file in `NEW/site`. Omit `icon` and `capabilities`, so the site keeps them; the student's data stays in its database. Files that exist on the site but not in `NEW/site` are mapped to `null`.
 5. The bot: fill `NEW/prompts/bot.md` from `settings.json` as in step 8 (if `settings.json` has no `PY`, it is a Mac install from before 1.3.0: use `/usr/bin/python3` and add it; on Windows, if `PY` lacks `-X utf8`, add it, e.g. `python -X utf8`) (with the calendar blocks kept or removed by `CALENDAR`), check that no `{{` or `[[` is left, and update the task `TASK_ID` with `mcp__scheduled-tasks__update_scheduled_task` (prompt only; keep the schedule).
 6. If `NEW/CHANGELOG.md` lists extra steps for this version under "בעדכון", do them.
 7. Copy `NEW/VERSION` to `~/.runi-desk/version`, set `updateAvailable: null` in `system/status`, delete `~/.runi-desk/update`, and tell the student it is done.
@@ -149,7 +149,7 @@ When the student connected Google Calendar after the install ("חיברתי את
 
 1. Check the connector works (`list_calendars`). If not, tell them again how to connect it and stop.
 2. Find the timetable as in step 5 and keep its id as `TIMETABLE_CALENDAR_ID`. Rebuild `lessons` for each course from 14 days of events and `update` each `courses/m<moodleId>` with them. Set `timetableCalendarId` in `system/config`.
-3. The site: list its published files and republish the installed skill's `site/` to `ARTIFACT_URL` as in Updating step 4, this time with `capabilities` `{"db": {}, "sample": {}, "assets": {}, "mcp": {"servers": [{"server": "Google Calendar", "tools": ["list_events"]}]}}`.
+3. The site: list its published files and republish the installed skill's `site/` to `ARTIFACT_URL` as in Updating step 4, this time with `capabilities` `{"db": {}, "sample": {}, "assets": {}, "downloads": true, "mcp": {"servers": [{"server": "Google Calendar", "tools": ["list_events"]}]}}`.
 4. The bot: in `~/.runi-desk/settings.json` set `CALENDAR` to true and `TIMETABLE_CALENDAR_ID`, refill `prompts/bot.md` as in step 8 (keeping the calendar blocks) and update the task with `mcp__scheduled-tasks__update_scheduled_task` (prompt only).
 5. Tell the student the timetable now comes from their calendar.
 
@@ -165,12 +165,13 @@ Only on Windows (`uname -s` gave `MINGW...` or `MSYS...`). The Bash tool is Git 
   ```
   **33** means saved. 0 or 1 means the copy did not work; ask them to copy the link again.
 - **W4. Files for "Ask Moodle".** PDFs are read by `pdftext.py` only, and Word, OpenDocument and RTF files by built-in readers. Old binary Word files (`.doc`) are skipped. The first `moodle-sync.py` run on Windows is new; if it fails, tell the student and continue without the library.
+- **W5. Presentations.** `moodle-files.py` makes the PDFs with the installed Microsoft PowerPoint and Word (through `to-pdf.ps1`). Without Office (and on a Mac), PDF files still open from the site, and presentations and Word files are listed with a link to Moodle only.
 
 ## If something fails
 
 - **`moodle.sh` returns `invalidtoken`**: the key expired or was copied wrong; redo step 2.3.
 - **Wrong year / `invalidrecord`**: `~/.runi-desk/moodle-base` points to last year's Moodle; fix the year.
 - **`panopto.py find` finds nothing**: no Panopto activity yet in their courses. Keep everything else; summaries can be turned on later after `find` works.
-- **A recording has no transcript**: the bot skips it.
-- **Summaries do not arrive** for a course that has them on: run `<PY> -I ~/.runi-desk/panopto.py login` and `sessions 100`. If login fails, run `find` (step 4). If there are recordings, check the course's folder matches by course number and the student's group in `GROUP_RULES`, and that `system/quota` has not reached the daily cap. Fix what is wrong, then run the bot once.
+- **A recording has no transcript**: the request stays open and the bot tries again on the next run.
+- **A requested summary does not arrive**: check the request in the `requests` collection (its `status` and `note`), then run `<PY> -I ~/.runi-desk/panopto.py login` and `sessions 100`. If login fails, run `find` (step 4). If there are recordings, check the course's folder matches by course number and the student's group in `GROUP_RULES`, and that `system/quota` has not reached the daily cap. Fix what is wrong, then run the bot once.
 - **Another university**: stop and say this version supports Reichman only.
