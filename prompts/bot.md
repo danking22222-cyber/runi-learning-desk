@@ -78,7 +78,7 @@
 4. גרסאות של מסמכי library קיימים: הרץ db_list על האוסף library עם limit 20, ועבור בין העמודים עם nextCursor עד הסוף. מכל מסמך שמור רק id, version ואת ה-assetId הישן (אם יש); לעולם אל תשמור או תעתיק את data. ההחזרה כבדה רק פעם אחת, בהגירה הראשונה של מסמכים ישנים שעדיין מחזיקים data inline.
 5. כתיבה: db_write עם op set על library/<מזהה> ו-data: ה-meta של המזהה (courseId, set, part, parts) ועוד assetId (ה-opaque_id) ו-assetUrl (ה-url שהוחזר). אל תכתוב שדה data של טקסט. למסמך שכבר קיים הוסף ifVersion. עד 20 פעולות בכל db_write, קריאה אחת בכל פעם, ו-2 שניות המתנה אחרי קריאה עם הרבה פעולות.
 6. לכל מזהה ב-removed: db_write עם op delete על library/<מזהה> (עם ifVersion של המסמך).
-   אחרי set או delete שהצליחו, קרא ל-delete_asset על ה-assetId הישן של אותו מסמך (אם היה). כשל במחיקת asset הוא אזהרה בלבד.
+   אחרי set או delete שהצליחו, קרא ל-delete_asset על ה-assetId הישן של אותו מסמך (אם היה), ורק אם הוא שונה מה-assetId החדש. כשל במחיקת asset הוא אזהרה בלבד.
 7. רק אחרי שכל ההעלאות והכתיבות הצליחו, הרץ {{PY}} -I ~/.runi-desk/moodle-sync.py --done . אם משהו נכשל, הוסף אזהרה ואל תריץ --done; הריצה הבאה תשלים.
 
 ## שלב 6: סיכום שבועי (רק ביום חמישי, ורק אם עוד אין weekly עם התאריך של היום)

@@ -1,6 +1,6 @@
 ---
 name: runi-learning-desk
-description: Sets up "My Moodle" (formerly "שולחן הלמידה") for a Reichman University (RUNI) student - a personal study site that collects Moodle announcements, deadlines, grades and course files three times a day, and can summarize Panopto lecture recordings for the courses the student switches on. Works without a browser sign-in, through the Moodle app key. Use when the student asks to install, set up, update or rebuild their learning desk, or to renew their Moodle key.
+description: Sets up "My Moodle" (formerly "שולחן הלמידה") for a Reichman University (RUNI) student - a personal study site that collects Moodle announcements, deadlines, grades and course files twice a day, and can summarize Panopto lecture recordings for the courses the student switches on. Works without a browser sign-in, through the Moodle app key. Use when the student asks to install, set up, update or rebuild their learning desk, or to renew their Moodle key.
 ---
 
 **Which part to follow:** a new install - steps 1 to 9. "תעדכן את My Moodle" (or the old name, "תעדכן את שולחן הלמידה"), or the site says there is an update - the section "Updating". A new Moodle key - step 2.3 only. "חיברתי את היומן" (a calendar connected after the install) - the section "Connecting the calendar later". Summaries that do not arrive - "If something fails".
@@ -12,7 +12,7 @@ description: Sets up "My Moodle" (formerly "שולחן הלמידה") for a Reic
 This skill builds a personal study site for one Reichman student, plus one scheduled task that keeps it filled:
 
 - **The site**: a published artifact with a database (courses, tasks, deadlines, announcements, summaries, flashcards, grades). Its files are in `site/` next to this SKILL.md: a Tel Aviv minimalist design with a full-width beach banner, illustrated summary tiles, painted course covers, a day timeline and a Google Calendar week.
-- **The bot**: one scheduled task, three times a day (07:30, 13:30, 19:30), running on the student's own computer. It reads Moodle through the Moodle app key (no browser, no sign-in), and summarizes new Panopto recordings only for courses where the student turned on "סיכומים אוטומטיים" on the course page. Prompt template: `prompts/bot.md`.
+- **The bot**: one scheduled task, twice a day (07:42, 19:42), running on the student's own computer. It reads Moodle through the Moodle app key (no browser, no sign-in), and summarizes new Panopto recordings only for courses where the student turned on "סיכומים אוטומטיים" on the course page. Prompt template: `prompts/bot.md`.
 - **Helpers** in `bin/`, installed to `~/.runi-desk/`: `moodle.sh` (read-only Moodle API), `moodle-file.sh` (file downloads), `panopto.py` (read-only Panopto: recordings and transcripts).
 
 Every student gets their own site, their own key and their own data. Nothing is shared between students.
@@ -111,7 +111,7 @@ Remove the `[[IF_CALENDAR]]` / `[[/IF_CALENDAR]]` marker lines (keeping or delet
 
 Save the values for later updates in `~/.runi-desk/settings.json` (mode 600): `{"STUDENT_NAME": ..., "STUDENT_DESC": ..., "ARTIFACT_URL": ..., "MOODLE_USER_ID": ..., "TIMETABLE_CALENDAR_ID": "<id or empty>", "GROUP_RULES": ..., "SKIP_COURSES": ..., "DAILY_MAX": "5", "PY": "<PY>", "CALENDAR": true|false, "TASK_ID": "runi-desk"}`. It holds no key or password.
 
-Before creating it, tell the student in 2-3 lines what the bot does (three times a day it reads Moodle, and Panopto only for courses they switch on, and writes to their own site; it never submits or changes anything) and ask for an explicit yes. Create it only after the yes; the app may refuse to create it without one. Create it with `mcp__scheduled-tasks__create_scheduled_task`: taskId `runi-desk`, title `My Moodle: בוט Moodle (בוקר, צהריים, ערב)`, cron `30 7,13,19 * * *` (local time), the filled prompt.
+Before creating it, tell the student in 2-3 lines what the bot does (twice a day it reads Moodle, and Panopto only for courses they switch on, and writes to their own site; it never submits or changes anything) and ask for an explicit yes. Create it only after the yes; the app may refuse to create it without one. Create it with `mcp__scheduled-tasks__create_scheduled_task`: taskId `runi-desk`, title `My Moodle: בוט Moodle (בוקר וערב)`, cron `42 7,19 * * *` (local time), the filled prompt.
 
 ## Step 8b - Ask Moodle
 

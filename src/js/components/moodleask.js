@@ -58,7 +58,7 @@
       // new rows keep their text in an asset (the shard file); old rows carry it inline
       const datas = await Promise.all(
         parts.map(async (p) => {
-          const url = typeof p.assetUrl === "string" && (p.assetUrl.startsWith("https://") || p.assetUrl.startsWith("/_blob/")) ? p.assetUrl : p.assetId ? "/_blob/" + encodeURIComponent(p.assetId) : "";
+          const url = typeof p.assetUrl === "string" && (p.assetUrl.startsWith("/_blob/") || p.assetUrl.startsWith(location.origin + "/_blob/")) ? p.assetUrl : p.assetId ? "/_blob/" + encodeURIComponent(p.assetId) : "";
           if (url) {
             try {
               const res = await fetch(url);
