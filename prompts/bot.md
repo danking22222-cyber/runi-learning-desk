@@ -10,7 +10,7 @@
   אל תשתמש בדפדפן בריצה הזו.
 - Panopto, בלי דפדפן: {{PY}} -I ~/.runi-desk/panopto.py (login, sessions, srt). הוא רק קורא. לעולם אל תקרא או תדפיס את ~/.runi-desk/panopto-cookies.txt.
 - userid במודל: {{MOODLE_USER_ID}}.
-- מסד הנתונים: כלי ה-MCP של claude-artifacts: db_get, db_list, db_query, db_write ו-upload_asset (טען אותם עם ToolSearch). ה-url של האתר תמיד {{ARTIFACT_URL}} . כתוב ב-batch (db_write) כשיש יותר משתי כתיבות. כל פעולה על מסמך קיים (set, update, delete) דורשת ifVersion מהקריאה האחרונה של אותו מסמך.
+- מסד הנתונים: כלי ה-MCP של claude-artifacts: db_get, db_list, db_query, db_write, upload_asset, delete_asset ו-get_artifact (טען אותם עם ToolSearch). ה-url של האתר תמיד {{ARTIFACT_URL}} . כתוב ב-batch (db_write) כשיש יותר משתי כתיבות. כל פעולה על מסמך קיים (set, update, delete) דורשת ifVersion מהקריאה האחרונה של אותו מסמך. קריאות db_write רצות אחת בכל פעם (לא במקביל), ואחרי קריאה עם הרבה פעולות המתן 2 שניות (sleep 2 ב-Bash) לפני הבאה.
 - השדה courseId בכל מסמך (announcements, events, tasks, summaries, flashcards, sources) הוא תמיד מזהה מסמך הקורס באוסף courses, בצורה m<moodleId>, למשל m2701533.
 [[IF_CALENDAR]]
 - Google Calendar (קריאה בלבד, אף פעם לא ליצור או לשנות אירועים): מערכת השעות הרשמית נמצאת ביומן calendarId {{TIMETABLE_CALENDAR_ID}} .
@@ -19,7 +19,7 @@
 
 ## שלב 0: התחברות ונקודת התחלה
 0. רשום את זמן ההתחלה: הרץ ב-Bash את `date +%s` ושמור את המספר (T0), לחישוב durationSec בסוף. ספור לאורך הריצה כמה קבצי Moodle הורדת (filesProcessed).
-   סוגי כשלים: כשל קריטי הוא כשל באיסוף מ-Moodle (שלבים 2, 3 ו-5, חומרי הליבה). כשל לא קריטי (אזהרה) הוא כשל בספריית "שאל את המודל" (שלב 5ב), בבדיקת העדכון (שלב 7) או Panopto שאינו זמין. אזהרה לא עוצרת את הריצה: ממשיכים, ובסוף מוסיפים אותה ל-warnings (ראה שלב 7).
+   סוגי כשלים: כשל קריטי הוא כשל באיסוף מ-Moodle (שלבים 2, 3 ו-5, חומרי הליבה). כשל לא קריטי (אזהרה) הוא כשל בספריית "שאל את המודל" (שלב 5ב), בבדיקת העדכון (שלב 7) או Panopto שאינו זמין. גם כשל בשלב 1 (מערכת השעות ביומן) ובשלב 6 (סיכום שבועי) הוא אזהרה. אזהרה לא עוצרת את הריצה: ממשיכים, ובסוף מוסיפים אותה ל-warnings (ראה שלב 7).
 1. קרא את system/status. השדה lastRun (מילישניות) הוא סוף הטווח שכבר נאסף. כל מה שחדש מאז נאסף עכשיו, גם אם עברו כמה ימים (השלמה אחרי ניתוק).
 2. הרץ ~/.runi-desk/moodle.sh core_webservice_get_site_info . אם התשובה מכילה errorcode (למשל invalidtoken או nokey): עדכן system/status ל-{needsLogin:true, ok:false, message:"המפתח של אפליקציית Moodle פג. צריך ליצור מפתח חדש (בקש מ-Claude)."} ועצור. אל תעדכן lastRun. אם רק הרשת נכשלה (curl נכשל), כתוב במקום זה ok:false עם message "Moodle לא זמין כרגע" בלי needsLogin, ועצור.
 
@@ -74,10 +74,11 @@
 כשל בשלב הזה הוא אזהרה בלבד (ראה שלב 0): הוסף ל-warnings משפט קצר, למשל "ספריית שאל את המודל לא עודכנה", ואל תריץ --done.
 1. הרץ {{PY}} -I ~/.runi-desk/moodle-sync.py ואחריו, מופרדים ברווח, כל ערכי moodleId מאוסף courses (timeout של 10 דקות). הוא מחזיר שורת JSON: changed (מזהים לעדכון), removed (מזהים למחיקה), docs, notext, failed, ו-meta: אובייקט שממפה כל מזהה ב-changed ל-{courseId, set, part, parts}. אם הוחזר error, דלג על השלב והוסף אזהרה.
 2. אם changed ו-removed ריקים, סיימת את השלב.
-3. העלאת הקבצים: לכל מזהה ב-changed, העלה את קובץ ה-shard עם הכלי upload_asset. הכלי מקבל slug: השתמש ב-slug של האתר, שאותו מקבלים פעם אחת בריצה מ-get_artifact על ה-url {{ARTIFACT_URL}} . בשדה files העבר [{name: "<מזהה>.json", path: "<הנתיב המלא של ~/.runi-desk/library/shards/<מזהה>.json, נתיב Windows מלא, בלי ~>"}], עד 10 קבצים בכל קריאה. רשום לעצמך את ה-opaque_id (או id) שהוחזר לכל קובץ: זה ה-assetId.
-4. גרסאות של מסמכי library קיימים: הרץ db_list על האוסף library, כי כל פעולה על מסמך קיים צריכה ifVersion. צריך רק את id ו-version. ההחזרה כוללת גם את data של מסמכים ישנים (גדולים), לכן העדף db_query שבוחר רק את השדות הקטנים (בלי data) אם הכלי מאפשר זאת; אחרת הרץ db_list עם limit קטן, ועבור בין העמודים עם הסמן (cursor) עד שהגעת לסוף.
-5. כתיבה: db_write עם op set על library/<מזהה> ו-data: ה-meta של המזהה (courseId, set, part, parts) ועוד assetId עם הערך שהוחזר מההעלאה. אל תכתוב שדה data של טקסט. למסמך שכבר קיים הוסף ifVersion. אפשר עד 20 פעולות בכל db_write.
+3. העלאת הקבצים: לכל מזהה ב-changed, העלה את קובץ ה-shard עם הכלי upload_asset. הכלי מקבל slug: השתמש ב-slug של האתר, שאותו מקבלים פעם אחת בריצה מ-get_artifact על ה-url {{ARTIFACT_URL}} . בשדה files העבר [{name: "<מזהה>.json", path: "<הנתיב המלא של ~/.runi-desk/library/shards/<מזהה>.json, נתיב Windows מלא, בלי ~>"}], עד 10 קבצים בכל קריאה. רשום לעצמך לכל קובץ את ה-opaque_id שהוחזר (זה ה-assetId; השתמש רק ב-opaque_id) ואת ה-url שהוחזר (זה ה-assetUrl).
+4. גרסאות של מסמכי library קיימים: הרץ db_list על האוסף library עם limit 20, ועבור בין העמודים עם nextCursor עד הסוף. מכל מסמך שמור רק id, version ואת ה-assetId הישן (אם יש); לעולם אל תשמור או תעתיק את data. ההחזרה כבדה רק פעם אחת, בהגירה הראשונה של מסמכים ישנים שעדיין מחזיקים data inline.
+5. כתיבה: db_write עם op set על library/<מזהה> ו-data: ה-meta של המזהה (courseId, set, part, parts) ועוד assetId (ה-opaque_id) ו-assetUrl (ה-url שהוחזר). אל תכתוב שדה data של טקסט. למסמך שכבר קיים הוסף ifVersion. עד 20 פעולות בכל db_write, קריאה אחת בכל פעם, ו-2 שניות המתנה אחרי קריאה עם הרבה פעולות.
 6. לכל מזהה ב-removed: db_write עם op delete על library/<מזהה> (עם ifVersion של המסמך).
+   אחרי set או delete שהצליחו, קרא ל-delete_asset על ה-assetId הישן של אותו מסמך (אם היה). כשל במחיקת asset הוא אזהרה בלבד.
 7. רק אחרי שכל ההעלאות והכתיבות הצליחו, הרץ {{PY}} -I ~/.runi-desk/moodle-sync.py --done . אם משהו נכשל, הוסף אזהרה ואל תריץ --done; הריצה הבאה תשלים.
 
 ## שלב 6: סיכום שבועי (רק ביום חמישי, ורק אם עוד אין weekly עם התאריך של היום)
@@ -88,4 +89,4 @@
 חשב durationSec: הרץ שוב `date +%s` והחסר את T0 משלב 0.
 עדכן system/status ל-{lastRun: עכשיו במילישניות, ok:true, needsLogin:false, updateAvailable, message: שורה קצרה על מה נאסף, למשל "3 הודעות, מועד אחד, ציון חדש", warnings: [מחרוזות קצרות בעברית, או מערך ריק], durationSec: מספר שניות מההתחלה, filesProcessed: מספר קבצי Moodle שהורדו בריצה, model: שם המודל שמריץ אותך, אם ידוע}. השדות החדשים (warnings, durationSec, filesProcessed, model) הם תוספת: השאר את כל השדות הקיימים.
 כשל בספריית "שאל את המודל" (שלב 5ב), בבדיקת העדכון או ב-Panopto הוא אזהרה: עדיין מעדכנים lastRun וכותבים ok:true, ורושמים אותו ב-warnings.
-רק כשל באיסוף מ-Moodle (שלבים 2, 3 ו-5, חומרי הליבה) נחשב כשל: שמור את מה שהצלחת, וכתוב ok:false עם message שמסביר מה לא הצליח, עם durationSec ו-filesProcessed. אל תעדכן lastRun במקרה הזה, כדי שהריצה הבאה תשלים.
+רק כשל באיסוף מ-Moodle (שלבים 2, 3 ו-5, חומרי הליבה) נחשב כשל: שמור את מה שהצלחת, וכתוב ok:false עם message שמסביר מה לא הצליח, עם durationSec, filesProcessed וגם warnings (אזהרות נכתבות גם בענף ok:false). אל תעדכן lastRun במקרה הזה, כדי שהריצה הבאה תשלים.

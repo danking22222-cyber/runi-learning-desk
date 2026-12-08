@@ -2582,11 +2582,17 @@ ${hist ? "\n--- השיחה עד עכשיו ---\n" + hist + "\n--- סוף השי�
       // new rows keep their text in an asset (the shard file); old rows carry it inline
       const datas = await Promise.all(
         parts.map(async (p) => {
-          if (typeof p.data === "string") return p.data;
-          if (!p.assetId) return null;
-          const res = await fetch("/_blob/" + encodeURIComponent(p.assetId));
-          if (!res.ok) return null;
-          return (await res.json()).data;
+          const url = typeof p.assetUrl === "string" && (p.assetUrl.startsWith("https://") || p.assetUrl.startsWith("/_blob/")) ? p.assetUrl : p.assetId ? "/_blob/" + encodeURIComponent(p.assetId) : "";
+          if (url) {
+            try {
+              const res = await fetch(url);
+              if (res.ok) {
+                const d = (await res.json()).data;
+                if (typeof d === "string") return d;
+              }
+            } catch {}
+          }
+          return typeof p.data === "string" ? p.data : null;
         })
       );
       if (datas.some((d) => typeof d !== "string")) return [];

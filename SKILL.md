@@ -88,7 +88,7 @@ Each lesson: `{day: 0-6 (0 = Sunday), start: "HH:MM", end: "HH:MM", type: "הר�
 
 1. Copy the `site/` folder from this skill into the working directory.
 2. Publish with the Artifact tool: `file_path` = the copied `index.html`, `root` = the copied site folder, `files` = every other file in it mapped to the same relative path (`dist/...`, `img/...`; the sources are in `src/` and are not published). `icon`: `book`. `title`: `My Moodle`.
-   `capabilities`: `{"db": {}, "sample": {}}`, and add `"mcp": {"servers": [{"server": "Google Calendar", "tools": ["list_events"]}]}` only if that connector is connected.
+   `capabilities`: `{"db": {}, "sample": {}, "assets": {}}`, and add `"mcp": {"servers": [{"server": "Google Calendar", "tools": ["list_events"]}]}` only if that connector is connected.
 3. Keep the artifact URL as `ARTIFACT_URL`.
 
 ## Step 7 - Seed the database
@@ -138,7 +138,7 @@ When the student asks to update, or the site shows "יש גרסה חדשה":
 1. `~/.runi-desk/desk-update.sh check`. If `update=no`, say the desk is up to date and stop. If `~/.runi-desk/settings.json` or `~/.runi-desk/repo` is missing (an install from before updates existed), rebuild them: the repo from this skill's `REPO` file; the settings from the scheduled task's current prompt (`list_scheduled_tasks`) and the artifact URL in it.
 2. `~/.runi-desk/desk-update.sh fetch` prints the folder of the new version (`NEW`). Tell the student in 2-3 lines what changed, from the newest entries in `NEW/CHANGELOG.md`.
 3. Copy `NEW/bin/*` to `~/.runi-desk/` (mode 700), and replace `~/.claude/skills/runi-learning-desk` with a copy of `NEW`.
-4. The site: list the artifact's published files (`Artifact` action `list`, scope `files`, url = `ARTIFACT_URL`), then publish `NEW/site/index.html` to the same `url`, with `root` = `NEW/site` and `files` = every other file in `NEW/site`. Omit `icon` and `capabilities`, so the site keeps them; the student's data stays in its database. Files that exist on the site but not in `NEW/site` are mapped to `null`.
+4. The site: first read the live site's declaration (`read_declaration`) and call `declare_capabilities` once with the existing capabilities plus `assets: {}`, BEFORE publishing the new code. Then list the artifact's published files (`Artifact` action `list`, scope `files`, url = `ARTIFACT_URL`), then publish `NEW/site/index.html` to the same `url`, with `root` = `NEW/site` and `files` = every other file in `NEW/site`. Omit `icon` and `capabilities`, so the site keeps them; the student's data stays in its database. Files that exist on the site but not in `NEW/site` are mapped to `null`.
 5. The bot: fill `NEW/prompts/bot.md` from `settings.json` as in step 8 (if `settings.json` has no `PY`, it is a Mac install from before 1.3.0: use `/usr/bin/python3` and add it; on Windows, if `PY` lacks `-X utf8`, add it, e.g. `python -X utf8`) (with the calendar blocks kept or removed by `CALENDAR`), check that no `{{` or `[[` is left, and update the task `TASK_ID` with `mcp__scheduled-tasks__update_scheduled_task` (prompt only; keep the schedule).
 6. If `NEW/CHANGELOG.md` lists extra steps for this version under "בעדכון", do them.
 7. Copy `NEW/VERSION` to `~/.runi-desk/version`, set `updateAvailable: null` in `system/status`, delete `~/.runi-desk/update`, and tell the student it is done.
@@ -149,7 +149,7 @@ When the student connected Google Calendar after the install ("חיברתי את
 
 1. Check the connector works (`list_calendars`). If not, tell them again how to connect it and stop.
 2. Find the timetable as in step 5 and keep its id as `TIMETABLE_CALENDAR_ID`. Rebuild `lessons` for each course from 14 days of events and `update` each `courses/m<moodleId>` with them. Set `timetableCalendarId` in `system/config`.
-3. The site: list its published files and republish the installed skill's `site/` to `ARTIFACT_URL` as in Updating step 4, this time with `capabilities` `{"db": {}, "sample": {}, "mcp": {"servers": [{"server": "Google Calendar", "tools": ["list_events"]}]}}`.
+3. The site: list its published files and republish the installed skill's `site/` to `ARTIFACT_URL` as in Updating step 4, this time with `capabilities` `{"db": {}, "sample": {}, "assets": {}, "mcp": {"servers": [{"server": "Google Calendar", "tools": ["list_events"]}]}}`.
 4. The bot: in `~/.runi-desk/settings.json` set `CALENDAR` to true and `TIMETABLE_CALENDAR_ID`, refill `prompts/bot.md` as in step 8 (keeping the calendar blocks) and update the task with `mcp__scheduled-tasks__update_scheduled_task` (prompt only).
 5. Tell the student the timetable now comes from their calendar.
 
