@@ -10,4 +10,4 @@ while read -r f || [ -n "$f" ]; do
     *.css) cat "src/$f" >> site/dist/app.css; echo >> site/dist/app.css ;;
     *.js) cat "src/$f" >> site/dist/app.js; echo ";" >> site/dist/app.js ;;
   esac
-done < src/build-list.txt
+done < <(tr -d '\r' < src/build-list.txt)

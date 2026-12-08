@@ -5,9 +5,9 @@
 # Reads the repository ("owner/name") from ~/.runi-desk/repo and the installed version from ~/.runi-desk/version.
 set -euo pipefail
 HOME_DIR="$HOME/.runi-desk"
-REPO=$(tr -d ' \n' < "$HOME_DIR/repo" 2>/dev/null || true)
+REPO=$(tr -d ' \r\n' < "$HOME_DIR/repo" 2>/dev/null || true)
 [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "error=no-repo"; exit 1; }
-CUR=$(tr -d ' \n' < "$HOME_DIR/version" 2>/dev/null || echo 0.0.0)
+CUR=$(tr -d ' \r\n' < "$HOME_DIR/version" 2>/dev/null || echo 0.0.0)
 
 newer() { # true if $1 > $2
   [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$1" ]
@@ -15,7 +15,7 @@ newer() { # true if $1 > $2
 
 case "${1:-}" in
   check)
-    LATEST=$(curl -fsS --max-time 20 "https://raw.githubusercontent.com/$REPO/main/VERSION" | tr -d ' \n') || { echo "error=network"; exit 1; }
+    LATEST=$(curl -fsS --max-time 20 "https://raw.githubusercontent.com/$REPO/main/VERSION" | tr -d ' \r\n') || { echo "error=network"; exit 1; }
     [[ "$LATEST" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "error=bad-version"; exit 1; }
     if newer "$LATEST" "$CUR"; then U=yes; else U=no; fi
     echo "installed=$CUR latest=$LATEST update=$U"

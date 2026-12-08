@@ -468,5 +468,15 @@ if not bad:
         if sid not in man["gone"]:
             man["gone"].append(sid)
 save()
+meta = {}
+for sid in sorted(man["pending"]):
+    src = shards.get(sid)
+    if src is None:
+        try:
+            with open(os.path.join(SHARDS, sid + ".json"), encoding="utf-8") as f:
+                src = json.load(f)
+        except Exception:
+            continue
+    meta[sid] = {k: src.get(k) for k in ("courseId", "set", "part", "parts")}
 print(json.dumps({"changed": sorted(man["pending"]), "removed": sorted(man["gone"]), "docs": sum(len(v) for v in library.values()),
-                  "notext": sorted(set(notext)), "failed": sorted(set(failed))}, ensure_ascii=False))
+                  "notext": sorted(set(notext)), "failed": sorted(set(failed)), "meta": meta}, ensure_ascii=False))

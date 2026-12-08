@@ -55,7 +55,18 @@
     parts.sort((a, b) => a.part - b.part);
     if (!parts.length || parts.length !== parts[0].parts) return [];
     try {
-      const docs = JSON.parse(await gunzip(parts.map((p) => p.data).join("")));
+      // new rows keep their text in an asset (the shard file); old rows carry it inline
+      const datas = await Promise.all(
+        parts.map(async (p) => {
+          if (typeof p.data === "string") return p.data;
+          if (!p.assetId) return null;
+          const res = await fetch("/_blob/" + encodeURIComponent(p.assetId));
+          if (!res.ok) return null;
+          return (await res.json()).data;
+        })
+      );
+      if (datas.some((d) => typeof d !== "string")) return [];
+      const docs = JSON.parse(await gunzip(datas.join("")));
       return docs.map((d) => ({ kind: d.k, title: d.t, url: d.u, date: d.d, text: d.x, courseId }));
     } catch {
       return []; // half-updated; the next load gets it
