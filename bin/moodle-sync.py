@@ -500,8 +500,18 @@ result = {"changed": sorted(man["pending"]), "removed": sorted(man["gone"]), "do
 if stage:
     os.makedirs(stage, exist_ok=True)
     result["paths"] = {}
-    for sid in result["changed"]:
+    for sid in list(result["changed"]):
         copy = os.path.join(stage, sid + ".json")
-        shutil.copyfile(os.path.join(SHARDS, sid + ".json"), copy)
+        try:
+            shutil.copyfile(os.path.join(SHARDS, sid + ".json"), copy)
+        except OSError:
+            # forgotten, so that --done does not count it as written and the next run builds it again
+            result["changed"].remove(sid)
+            result["meta"].pop(sid, None)
+            result["failed"].append(sid)
+            man["shards"].pop(sid, None)
+            man["pending"].remove(sid)
+            save()
+            continue
         result["paths"][sid] = copy
 print(json.dumps(result, ensure_ascii=False))

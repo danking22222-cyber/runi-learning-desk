@@ -1,8 +1,10 @@
 #!/usr/bin/python3 -I
 # Read-only towards Moodle. Prepares the course files (PDF, PowerPoint, Word) so they can be opened from the site:
 # keeps the originals in Documents/MyMoodle/<course>/, makes a PDF of every office file, and tells the bot what to upload.
-#   moodle-files.py --stage DIR [--max-new N] <moodleCourseId> ...   one JSON line:
-#       {"upload": [{"id","path","meta"}], "metaOnly": [{"id","meta"}], "removed": [ids], "remaining": n, "errors": [...]}
+#   moodle-files.py --stage DIR [--max-new N] [--time SEC] <moodleCourseId> ...   one JSON line:
+#       {"upload": [{"id","path","meta"}], "metaOnly": [{"id","meta"}], "update": [{"id","meta"}], "removed": [ids],
+#        "remaining": n, "errors": [...]}
+#   "update" is a published file whose title or section changed on Moodle. --time is how long the run may take (600).
 #   moodle-files.py --done <id> ...        those ids are on the site now (until then they are offered again)
 #   moodle-files.py --dry-run <moodleCourseId> ...   counts only, nothing is downloaded or saved
 #   --state DIR and --docs DIR move the manifest and the originals elsewhere (for tests).
@@ -19,10 +21,13 @@ EXTS = {"pdf": "pdf", "ppt": "slides", "pptx": "slides", "doc": "doc", "docx": "
 MiB = 1024 * 1024
 MAXPDF = 20 * MiB          # larger files are listed on the site but not uploaded
 BUDGET = 880 * MiB         # all uploaded files together
-START_FOR = 360            # seconds in which new files are still started (the bot gives the run 10 minutes)
-HARD_STOP = 560
+RUN_TIME = 600             # seconds the run may take (--time); the bot gives it 10 minutes
+START_FOR = HARD_STOP = 0  # set from RUN_TIME: new files are started until START_FOR, nothing goes on past HARD_STOP
 CONVERT_TIMEOUT = 150
 MAXFAILS = 3               # after this many failed conversions the file is listed without a PDF
+MAXOFFERS = 3              # offered this often without --done: listed without a PDF, behind the new files
+RETRY_AFTER = 7 * 86400    # a failed conversion or upload is tried again after this long
+SITE_FIELDS = ("title", "section", "lessonType", "moodleUrl")
 T0 = time.time()
 
 def sh(name):
@@ -110,6 +115,20 @@ def looks_right(path, ext):
 class NoOffice(Exception):
     pass
 
+class Stuck(Exception):
+    """timed out and no Office process of ours to stop (for slides: probably the student's own PowerPoint is busy)"""
+
+def office_installed(ext):
+    if not WIN:
+        return False
+    try:
+        import winreg
+        app = "PowerPoint" if ext in ("ppt", "pptx") else "Word"
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, app + ".Application"))
+        return True
+    except OSError:
+        return False
+
 def powershell(*args, **kw):
     return subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", *args],
                           stdin=subprocess.DEVNULL, capture_output=True, **kw)
@@ -134,6 +153,8 @@ def convert(src, dst, intent, timeout):
         p = powershell("-ExecutionPolicy", "RemoteSigned", "-File", os.path.join(HERE, "to-pdf.ps1"),
                        "-Src", src, "-Dst", dst, "-Intent", intent, "-PidFile", pidfile, timeout=timeout)
     except subprocess.TimeoutExpired:
+        if not os.path.exists(pidfile):
+            raise Stuck()
         kill_office(pidfile)
         raise
     if p.returncode == 3:
@@ -158,7 +179,7 @@ def make_pdf(src, tmp):
 
 # ---------- arguments and manifest ----------
 args = sys.argv[1:]
-opt = {"--stage": None, "--state": None, "--docs": None, "--max-new": None}
+opt = {"--stage": None, "--state": None, "--docs": None, "--max-new": None, "--time": None}
 done_mode = dry = False
 rest = []
 i = 0
@@ -210,7 +231,7 @@ if done_mode:
     for fid in rest:
         man["removed"].pop(fid, None)
         if fid in man["files"]:
-            man["files"][fid]["pending"] = False
+            man["files"][fid].update(pending=False, dirty=False, offers=0)
             drop_cache(fid)
     save()
     print('{"ok": true}')
@@ -218,8 +239,10 @@ if done_mode:
 
 courses = list(dict.fromkeys(c for c in rest if c.isdigit()))
 if not courses or not (dry or opt["--stage"]):
-    sys.exit("usage: moodle-files.py --stage DIR [--max-new N] <moodleCourseId> ... | --done <id> ... | --dry-run <moodleCourseId> ...")
+    sys.exit("usage: moodle-files.py --stage DIR [--max-new N] [--time SEC] <moodleCourseId> ... | --done <id> ... | --dry-run <moodleCourseId> ...")
 max_new = int(opt["--max-new"]) if opt["--max-new"] else 10 ** 9
+RUN_TIME = int(opt["--time"] or RUN_TIME)
+START_FOR, HARD_STOP = RUN_TIME * 0.6, RUN_TIME * 560 / 600
 
 # ---------- what is on Moodle ----------
 try:
@@ -259,12 +282,46 @@ for c in courses:
                                        "lessonType": lesson_type(name, title, mname, section), "kind": EXTS[ext],
                                        "moodleUrl": view, "modified": int(f.get("timemodified") or 0) * 1000}}
 
-for fid in [x for x, e in man["files"].items() if e["meta"]["courseId"] in listed and x not in items]:
-    man["removed"][fid] = man["files"].pop(fid)["meta"]["courseId"]
-    if not dry:
-        drop_cache(fid)
-for fid in items:
+# removals: never on one odd answer from Moodle
+for cid in sorted(listed):
+    held = [x for x, e in man["files"].items() if e["meta"]["courseId"] == cid]
+    present = sum(x["meta"]["courseId"] == cid for x in items.values())
+    missing = [x for x in held if x not in items]
+    if held and (not present or len(missing) * 2 > len(held)):
+        errors.append("course %s: %d of %d files missing, nothing removed" % (cid[1:], len(missing), len(held)))
+        continue
+    for fid in missing:
+        if "missingSince" not in man["files"][fid]:
+            man["files"][fid]["missingSince"] = int(time.time())
+        else:                                     # missing on a second run in a row
+            man["removed"][fid] = man["files"].pop(fid)["meta"]["courseId"]
+            if not dry:
+                drop_cache(fid)
+for fid, item in items.items():
     man["removed"].pop(fid, None)
+    e = man["files"].get(fid)
+    if not e:
+        continue
+    e.pop("missingSince", None)
+    changed = {k: item["meta"][k] for k in SITE_FIELDS if e["meta"].get(k) != item["meta"][k]}
+    if changed:                                   # renamed or moved on Moodle: the site's document follows
+        e["meta"].update(changed)
+        if not e.get("pending"):
+            e["dirty"] = True
+
+def used_bytes(but):
+    return sum(e.get("bytes", 0) for x, e in man["files"].items() if x != but)
+
+def reason_gone(item, e):
+    """a file listed without a PDF gets another try when what stopped it may be over"""
+    why = e.get("reason")
+    if why == "budget":
+        return used_bytes(item["id"]) + e.get("need", 0) <= BUDGET
+    if why == "office":
+        return office_installed(item["ext"])
+    if why in ("convert", "upload"):
+        return time.time() - e.get("at", 0) > RETRY_AFTER
+    return False                                  # "large" and "protected" stay until the file changes
 
 def status(item):
     e = man["files"].get(item["id"])
@@ -274,6 +331,8 @@ def status(item):
         return "changed"
     if e.get("pending"):
         return "pending" if e.get("mode") == "meta" or os.path.exists(cached(item["id"])) else "changed"
+    if e.get("mode") == "meta" and reason_gone(item, e):
+        return "retry"
     return "unchanged"
 
 if dry:
@@ -294,9 +353,11 @@ STAGE = os.path.abspath(opt["--stage"])
 os.makedirs(STAGE, exist_ok=True)
 save()
 upload, meta_only, remaining = [], [], 0
+slides_stuck = False
 
 def offer(fid):
     e = man["files"][fid]
+    e["offers"] = e.get("offers", 0) + 1
     if e["mode"] == "upload":
         path = os.path.join(STAGE, fid + ".pdf")
         shutil.copyfile(cached(fid), path)
@@ -322,75 +383,119 @@ def keep_original(item, source, digest, old):
         shutil.copyfile(source, target)
     return target
 
-def process(item):
+def left():
+    return HARD_STOP - (time.time() - T0)
+
+def process(item, retry):
+    global slides_stuck, remaining
     fid, ext, meta = item["id"], item["ext"], dict(item["meta"])
     old = man["files"].get(fid)
     label = meta["fileName"][:60]
     tmp = tempfile.mkdtemp(prefix="runi-")
     try:
         source = os.path.join(tmp, "f." + ext)       # plain ASCII name for curl and Office
-        p = subprocess.run(sh("moodle-file.sh") + [item["url"], source], capture_output=True, timeout=300)
+        limit = max(5, min(300, left()))
+        # no pipes: after a timeout a curl that is still running must not keep this script waiting
+        p = subprocess.run(sh("moodle-file.sh") + [item["url"], source], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=limit)
         if p.returncode or not os.path.isfile(source) or not looks_right(source, ext):
             errors.append("download failed: " + label)
             return
         digest = sha256(source)
-        if old and old["hash"] == digest and not (old.get("pending") and old["mode"] == "upload" and not os.path.exists(cached(fid))):
+        if old and not retry and old["hash"] == digest and not (old.get("pending") and old["mode"] == "upload" and not os.path.exists(cached(fid))):
             old["stamp"] = item["stamp"]              # touched on Moodle, same content: nothing to upload
             return
         local = keep_original(item, source, digest, old)
-        pdf = source if ext == "pdf" else None
+        pdf, why = (source, None) if ext == "pdf" else (None, "protected")
         if pdf is None and not (ext in ("pptx", "docx") and not is_zip(source)):   # password-protected: listed only
             try:
                 pdf = make_pdf(source, tmp)
                 man["fails"].pop(fid, None)
             except NoOffice:
                 errors.append("Office is not available: " + label)
-            except Exception:
-                if time.time() - T0 > HARD_STOP - 10:
+                why = "office"
+            except Exception as problem:
+                if left() < 10:
                     errors.append("out of time: " + label)
                     return
+                if isinstance(problem, Stuck) and meta["kind"] == "slides":
+                    slides_stuck = True
+                    errors.append("PowerPoint did not answer, slides are left for the next run")
                 last = man["fails"].get(fid) or ["", 0]
                 n = last[1] + 1 if last[0] == item["stamp"] else 1
                 man["fails"][fid] = [item["stamp"], n]
                 errors.append("conversion failed (%d): %s" % (n, label))
                 if n < MAXFAILS:
                     return
+                why = "convert"
         size = os.path.getsize(pdf) if pdf else 0
-        used = sum(e.get("bytes", 0) for x, e in man["files"].items() if x != fid)
-        fits = bool(pdf) and size <= MAXPDF and used + size <= BUDGET
+        fits = bool(pdf) and size <= MAXPDF and used_bytes(fid) + size <= BUDGET
+        if pdf and not fits:
+            why = "large" if size > MAXPDF else "budget"
         meta["sizeBytes"] = size if fits else os.path.getsize(source)
         meta["hash"] = digest
         drop_cache(fid)
         if fits:
             shutil.copyfile(pdf, cached(fid))
-        man["files"][fid] = {"key": item["key"], "stamp": item["stamp"], "hash": digest, "local": local, "meta": meta,
-                             "mode": "upload" if fits else "meta", "bytes": size if fits else 0, "pending": True}
+        entry = {"key": item["key"], "stamp": item["stamp"], "hash": digest, "local": local, "meta": meta,
+                 "mode": "upload" if fits else "meta", "bytes": size if fits else 0, "pending": True, "offers": 0}
+        if not fits:
+            entry.update(reason=why, need=size, at=int(time.time()))
+        man["files"][fid] = entry
+        if retry and not fits and old["meta"] == meta:
+            entry.update(pending=False, dirty=old.get("dirty", False))    # the site already says this
+            return
         offer(fid)
     except subprocess.TimeoutExpired:
-        errors.append("download timed out: " + label)
+        if left() < 10:
+            remaining += 1
+        else:
+            errors.append("download timed out: " + label)
     except OSError as e:
         errors.append("%s: %s" % (type(e).__name__, label))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         save()
 
-todo = []
+def room():
+    return len(upload) + len(meta_only) < max_new
+
+fresh, retries, stale = [], [], []
 for item in sorted(items.values(), key=order):
     state = status(item)
     if state == "pending":                        # offered before and not confirmed yet
-        if len(upload) + len(meta_only) < max_new:
+        e = man["files"][item["id"]]
+        if e.get("offers", 0) >= MAXOFFERS:
+            if e["mode"] == "upload":
+                e.update(mode="meta", reason="upload", at=int(time.time()), need=e["bytes"], bytes=0)
+                e["meta"]["sizeBytes"] = item["size"]
+                drop_cache(item["id"])
+                errors.append("upload keeps failing, listed without a PDF: " + e["meta"]["fileName"][:60])
+            stale.append(item)
+        elif room():
             offer(item["id"])
         else:
             remaining += 1
+    elif state == "retry":
+        retries.append(item)
     elif state != "unchanged":
-        todo.append(item)
+        fresh.append(item)
 
-for item in todo:
-    if len(upload) + len(meta_only) >= max_new or time.time() - T0 > START_FOR:
+for item, retry in [(x, False) for x in fresh] + [(x, True) for x in retries]:
+    if (slides_stuck and item["meta"]["kind"] == "slides") or not room() or time.time() - T0 > START_FOR:
         remaining += 1
         continue
-    process(item)
+    process(item, retry)
+
+for item in stale:                                # only into slots the new files left free
+    if room():
+        offer(item["id"])
+    else:
+        remaining += 1
+
+update = [{"id": x, "meta": man["files"][x]["meta"]} for x in sorted(items)
+          if x in man["files"] and man["files"][x].get("dirty") and not man["files"][x].get("pending")]
 
 save()
-print(json.dumps({"upload": upload, "metaOnly": meta_only, "removed": sorted(man["removed"]),
-                  "remaining": remaining, "errors": errors[:20]}, ensure_ascii=False))
+print(json.dumps({"upload": upload, "metaOnly": meta_only, "update": update[:max_new], "removed": sorted(man["removed"]),
+                  "remaining": remaining + max(0, len(update) - max_new), "errors": errors[:20]}, ensure_ascii=False))

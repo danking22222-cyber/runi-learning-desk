@@ -40,8 +40,8 @@ try {
 
     if ($isSlides) {
         $app.DisplayAlerts = 1           # ppAlertsNone
-        # FileName, ReadOnly, Untitled, WithWindow
-        $doc = $app.Presentations.Open($Src, -1, 0, 0)
+        # FileName, ReadOnly, Untitled, WithWindow. The "::password::" suffix makes a protected file fail instead of asking.
+        $doc = $app.Presentations.Open("${Src}::nopassword::", -1, 0, 0)
         if ($Intent -eq 'screen') {
             $range = $doc.PrintOptions.Ranges.Add(1, $doc.Slides.Count)
             # Path, PDF, screen intent, no frame, handout order, slides, no hidden slides, range, all

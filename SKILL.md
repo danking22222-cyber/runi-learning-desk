@@ -122,6 +122,16 @@ Before creating it, tell the student in 2-3 lines what the bot does (twice a day
 3. **First collection.** Run `<PY> -I ~/.runi-desk/moodle-sync.py <all moodleIds>` (several minutes, timeout 10 minutes), then store every id in `changed` as in bot step 5ב: `set` `library/<id>` from `~/.runi-desk/library/shards/<id>.json`, up to 4 per batch, and when all succeeded run `<PY> -I ~/.runi-desk/moodle-sync.py --done`. A notice about base64 strings is expected; the text is compressed on purpose. On Windows see **W4**.
 4. Tell the student that each question uses their own plan's usage, and that the first one asks them to allow the site to ask Claude.
 
+## Step 8c - First full upload of the course files (optional)
+
+The bot uploads up to 30 files a run, so a full semester takes about a week. To do it at once, ask the student first (it takes a while and uses their plan), then repeat in this session:
+
+1. `<PY> -I ~/.runi-desk/moodle-files.py --stage "<scratchpad>/upload" --max-new 30 --time 600 <all moodleIds>` (timeout 10 minutes).
+2. Store the result and run `--done` exactly as in bot step 5ג.
+3. Repeat until `upload`, `metaOnly`, `update` and `removed` are empty and `remaining` is 0, or until two rounds in a row store nothing (tell the student what `errors` says). Then delete `<scratchpad>/upload`.
+
+Do not run it while the scheduled bot is running.
+
 ## Step 9 - First run and handover
 
 1. Run it once now (`mcp__scheduled-tasks__run_scheduled_task`), so the site fills today. If that call is refused, ask the student to open "Scheduled" in the Claude app's sidebar, pick "My Moodle", and press "Run now". On the first run Claude may ask to allow the helper scripts; tell the student to choose "אפשר תמיד" so later runs go on their own.

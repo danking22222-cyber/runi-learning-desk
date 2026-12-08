@@ -85,13 +85,15 @@
 
 ## שלב 5ג: קבצים ומצגות
 כדי שאפשר יהיה לפתוח מצגות ומסמכים מתוך האתר. הסקריפט מוריד את הקבצים החדשים, שומר את המקור ב-Documents/MyMoodle, ממיר מצגות ומסמכים ל-PDF ומחזיר מה להעלות. תוכן הקבצים לעולם לא עובר דרך המודל: אסור לקרוא (Read) או להדפיס אותם. כל כשל בשלב הזה הוא אזהרה בלבד.
-1. הרץ {{PY}} -I ~/.runi-desk/moodle-files.py --stage "<UPLOAD>" --max-new 30 ואחריו, מופרדים ברווח, כל ערכי moodleId מאוסף courses (timeout של 10 דקות). הוא מחזיר שורת JSON: upload (רשימה של {id, path, meta}), metaOnly (רשימה של {id, meta}), removed (מזהים), remaining (כמה נשארו לריצות הבאות), errors. אם הוחזר error, דלג על השלב והוסף אזהרה. אם errors לא ריק, הוסף אזהרה קצרה אחת (למשל "2 קבצים לא עובדו"). הוסף ל-filesProcessed את מספר הפריטים ב-upload וב-metaOnly.
-2. אם upload, metaOnly ו-removed ריקים, סיימת את השלב.
-3. קרא את המסמכים הקיימים: db_list על האוסף files עם limit 200, ועבור בין העמודים עם nextCursor עד הסוף. שמור מכל מסמך רק id, version ו-assetId.
-4. העלאה במנות של עד 10: upload_asset (עם ה-slug של האתר, כמו בשלב 5ב) עם files: [{name: "<id>.pdf", path: ה-path של הפריט}]. אחרי כל מנה כתוב db_write עם op set על files/<id> ו-data: כל שדות meta ועוד assetId (ה-opaque_id) ו-assetUrl (ה-url שהוחזר), עם ifVersion למסמך קיים. אם למסמך היה assetId קודם ושונה מהחדש, קרא ל-delete_asset עליו. אחרי מנה שנכתבה בהצלחה הרץ {{PY}} -I ~/.runi-desk/moodle-files.py --done ואחריו מזהי המנה, ורק אז המשך למנה הבאה.
-5. metaOnly (קבצים גדולים מדי, או שאין מקום או PDF): db_write set על files/<id> עם data = meta בלבד (בלי assetId ו-assetUrl), עם ifVersion למסמך קיים. אם היה לו assetId קודם, delete_asset. אחר כך --done על המזהים.
-6. removed: לכל מזהה שקיים באוסף files, db_write op delete (עם ifVersion), ו-delete_asset על ה-assetId שלו אם יש. אחר כך --done על כל המזהים ב-removed, גם אלה שלא היו באוסף.
-7. מה שלא הצליח לא מקבל --done ויוצע שוב בריצה הבאה. אל תריץ את הסקריפט שוב באותה ריצה גם אם remaining גדול מאפס.
+1. הרץ {{PY}} -I ~/.runi-desk/moodle-files.py --stage "<UPLOAD>" --max-new 30 ואחריו, מופרדים ברווח, כל ערכי moodleId מאוסף courses (timeout של 10 דקות). הוא מחזיר שורת JSON: upload (רשימה של {id, path, meta}), metaOnly (רשימה של {id, meta}), update (רשימה של {id, meta}: קבצים שכבר באתר ושמם או היחידה שלהם השתנו), removed (מזהים), remaining (כמה נשארו לריצות הבאות), errors. אם הוחזר error, דלג על השלב והוסף אזהרה. אם errors לא ריק, הוסף אזהרה קצרה אחת (למשל "2 קבצים לא עובדו"). הוסף ל-filesProcessed את מספר הפריטים ב-upload וב-metaOnly.
+2. אם upload, metaOnly, update ו-removed ריקים, סיימת את השלב.
+3. מסמכים קיימים: אל תריץ db_list על האוסף files. הרץ db_get על files/<id> רק למזהים שב-upload, ב-metaOnly, ב-update וב-removed של הריצה הזו, ושמור מכל מסמך רק version ו-assetId. מסמך שלא קיים הוא חדש (כותבים בלי ifVersion).
+   בכל הכתיבות בשלב הזה: עד 20 פעולות בכל db_write, קריאה אחת בכל פעם, ו-sleep 2 אחרי כל קריאה.
+4. העלאה במנות של עד 10: upload_asset (עם ה-slug של האתר, כמו בשלב 5ב) עם files: [{name: "<id>.pdf", path: ה-path של הפריט}]. אחרי כל מנה כתוב db_write עם op set על files/<id> ו-data: כל שדות meta ועוד assetId (ה-opaque_id) ו-assetUrl (ה-url שהוחזר), עם ifVersion למסמך קיים. אם ה-db_write נכשל, קרא ל-delete_asset על ה-opaque_id החדשים של המנה הזו, אל תריץ --done עליה והוסף אזהרה. אם הצליח: למסמך שהיה לו assetId קודם ושונה מהחדש קרא ל-delete_asset על הקודם, הרץ {{PY}} -I ~/.runi-desk/moodle-files.py --done ואחריו מזהי המנה, ורק אז המשך למנה הבאה.
+5. metaOnly (קבצים שאין להם PDF באתר): db_write set על files/<id> עם data = meta בלבד (בלי assetId ו-assetUrl), עם ifVersion למסמך קיים. אם היה לו assetId קודם, delete_asset. אחר כך --done על המזהים.
+6. update: למסמך קיים, db_write op update (עם ifVersion) רק עם השדות title, section, lessonType ו-moodleUrl מתוך meta; אל תיגע ב-assetId ו-assetUrl. מסמך שלא קיים דלג עליו. אחר כך --done על המזהים.
+7. removed: לכל מזהה שהמסמך שלו קיים, db_write op delete (עם ifVersion), ו-delete_asset על ה-assetId שלו אם יש. אחר כך --done על כל המזהים ב-removed, גם אלה שלא היה להם מסמך.
+8. מה שלא הצליח לא מקבל --done ויוצע שוב בריצה הבאה. אל תריץ את הסקריפט שוב באותה ריצה גם אם remaining גדול מאפס.
 
 ## שלב 6: סיכום שבועי (רק ביום חמישי, ורק אם עוד אין weekly עם התאריך של היום)
 כתוב weekly/<YYYY-MM-DD> עם {date, body}: מה נלמד השבוע בכל קורס (שורה או שתיים עם הפניה לשיעור, לפי topics ו-title של הסיכומים), מה פתוח ובאיחור, מועדים בשבועיים הקרובים, ואילו כרטיסיות ממתינות לחזרה (box נמוך או due עבר).
